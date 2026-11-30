@@ -10,6 +10,11 @@ use Opencart\System\Library\Cart\Weight;
  * Turns the OpenCart cart and shipping address into a quote request with the shipped products only, in kg and cm.
  */
 class Builder {
+	/**
+	 * @var array<int, array<string, int>>
+	 */
+	private array $unknown_units = [];
+
 	public function __construct(private Config $config, private Weight $weight, private Length $length, private int $weight_class_id, private int $length_class_id, private string $platform_version) {}
 
 	/**
@@ -33,6 +38,7 @@ class Builder {
 			throw new Exception($this->length_class_id === 0 ? 'The store has no length class with the unit cm: choose the centimetre class in the Frenet settings' : 'The length class mapped to centimetres does not exist: ' . $this->length_class_id);
 		}
 
+		$this->unknown_units = [];
 		$default_weight = $this->config->getDefaultWeight();
 		$minimum_length = $this->config->getMinimumLength();
 		$minimum_height = $this->config->getMinimumHeight();
@@ -44,8 +50,9 @@ class Builder {
 		foreach ($this->filterShipped($products) as $product) {
 			$quantity = (int)$this->getNumber($product['quantity'] ?? 0);
 			$details = $catalog[(int)$this->getNumber($product['product_id'] ?? 0)] ?? ['sku' => $this->decode($product['model'] ?? ''), 'category' => ''];
-			$length_class_id = (int)$this->getNumber($product['length_class_id'] ?? 0);
-			$weight = $this->toKilograms($this->getNumber($product['weight'] ?? 0) / $quantity, (int)$this->getNumber($product['weight_class_id'] ?? 0));
+			$weight_class_id = $this->getKnownClass($this->weight, 'weight_class_id', $product, $this->config->getStoreWeightClassId(), $this->weight_class_id);
+			$length_class_id = $this->getKnownClass($this->length, 'length_class_id', $product, $this->config->getStoreLengthClassId(), $this->length_class_id);
+			$weight = $this->toKilograms($this->getNumber($product['weight'] ?? 0) / $quantity, $weight_class_id);
 
 			$items[] = new Item(
 				$weight > 0 ? $weight : $default_weight,
@@ -78,6 +85,15 @@ class Builder {
 	}
 
 	/**
+	 * Products of the last request whose weight or length class the store does not have, with the class used instead.
+	 *
+	 * @return array<int, array<string, int>>
+	 */
+	public function getUnknownUnits(): array {
+		return $this->unknown_units;
+	}
+
+	/**
 	 * Products of Cart::getProducts() that go into the quote: the ones that require shipping.
 	 *
 	 * @param array<int|string, array<string, mixed>> $products
@@ -86,6 +102,31 @@ class Builder {
 	 */
 	public function filterShipped(array $products): array {
 		return array_filter($products, fn (array $product): bool => $this->getNumber($product['quantity'] ?? 0) >= 1 && (bool)($product['shipping'] ?? false));
+	}
+
+	/**
+	 * Class of the line when the store has it, else the store default class, else the Frenet class, noted as unknown.
+	 *
+	 * @param Length|Weight        $unit
+	 * @param string               $field
+	 * @param array<string, mixed> $product
+	 * @param int                  $store_class_id
+	 * @param int                  $frenet_class_id
+	 *
+	 * @return int
+	 */
+	private function getKnownClass(Length|Weight $unit, string $field, array $product, int $store_class_id, int $frenet_class_id): int {
+		$class_id = (int)$this->getNumber($product[$field] ?? 0);
+
+		if ($unit->getUnit($class_id) !== '') {
+			return $class_id;
+		}
+
+		$known = $unit->getUnit($store_class_id) !== '' ? $store_class_id : $frenet_class_id;
+
+		$this->unknown_units[] = ['product_id' => (int)$this->getNumber($product['product_id'] ?? 0), $field => $class_id, 'converted_from' => $known];
+
+		return $known;
 	}
 
 	/**

@@ -147,6 +147,21 @@ final class ConfigTest extends TestCase {
 		self::assertSame(0, $this->createConfig([])->getLengthClassId());
 	}
 
+	public function testReadsTheDefaultUnitClassesOfTheStore(): void {
+		$config = $this->createConfig(['config_weight_class_id' => '2', 'config_length_class_id' => 3]);
+
+		self::assertSame(2, $config->getStoreWeightClassId());
+		self::assertSame(3, $config->getStoreLengthClassId());
+	}
+
+	public function testReadsNoDefaultUnitClassWhenTheStoreHasNone(): void {
+		$config = $this->createConfig(['config_weight_class_id' => 'kg', 'config_length_class_id' => '-1']);
+
+		self::assertSame(0, $config->getStoreWeightClassId());
+		self::assertSame(0, $config->getStoreLengthClassId());
+		self::assertSame(0, $this->createConfig([])->getStoreWeightClassId());
+	}
+
 	public function testReadsTheMinimumMeasuresAndTheDefaultWeight(): void {
 		$config = $this->createConfig([
 			'shipping_frenet_minimum_height' => '3',

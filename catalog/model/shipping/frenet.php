@@ -144,6 +144,11 @@ class Frenet extends Model {
 			$units = new UnitClass($this->db, DB_PREFIX);
 			$builder = new Builder($config, $this->weight, $this->length, $config->getWeightClassId() ?: $units->findWeightClassId(), $config->getLengthClassId() ?: $units->findLengthClassId(), VERSION);
 			$request = $builder->build($address, $products, $this->getCatalog($builder->filterShipped($products), $log), (string)($this->session->data['coupon'] ?? ''));
+
+			if ($builder->getUnknownUnits() !== []) {
+				$this->logProblem($log, $simulation, 'Products with a weight or length class the store does not have were converted from the store default class', ['products' => $builder->getUnknownUnits()]);
+			}
+
 			$cache = new QuoteCache($this->cache, !$simulation || $this->config->get('cache_engine') !== self::FILE_CACHE);
 			$result = (new Api(new Client(), $cache, $log, $config->getToken(), VERSION, $config->getTimeout(), $simulation ? self::SIMULATION_ATTEMPTS : $config->getAttempts()))->quote($request);
 		} catch (Throwable $exception) {

@@ -169,6 +169,24 @@ class Config {
 	}
 
 	/**
+	 * Default weight class of the store, the one the product form suggests, or 0 when it is not set.
+	 *
+	 * @return int
+	 */
+	public function getStoreWeightClassId(): int {
+		return $this->getStoreClassId('config_weight_class_id');
+	}
+
+	/**
+	 * Default length class of the store, the one the product form suggests, or 0 when it is not set.
+	 *
+	 * @return int
+	 */
+	public function getStoreLengthClassId(): int {
+		return $this->getStoreClassId('config_length_class_id');
+	}
+
+	/**
 	 * Smallest height in centimetres sent for a product, also used when the product has none.
 	 *
 	 * @return float
@@ -305,6 +323,19 @@ class Config {
 		}
 
 		return max($min, min($max, (int)$value));
+	}
+
+	/**
+	 * Class id of a store setting, or 0 when it is not a number.
+	 *
+	 * @param string $key
+	 *
+	 * @return int
+	 */
+	private function getStoreClassId(string $key): int {
+		$value = $this->config->get($key);
+
+		return is_numeric($value) ? max(0, (int)$value) : 0;
 	}
 
 	/**
