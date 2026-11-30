@@ -13,6 +13,7 @@ use Frenet\Quote\Cache;
 use Frenet\Quote\Item;
 use Frenet\Quote\Request;
 use Frenet\Quote\Result;
+use Frenet\Quote\Service;
 use Frenet\Quote\UnavailableException;
 use Opencart\System\Library\Cache as CoreCache;
 use Opencart\System\Library\Log as CoreLog;
@@ -407,6 +408,39 @@ final class ApiTest extends TestCase {
 		self::assertStringNotContainsString('abc123', implode("\n", $this->writer->lines));
 	}
 
+	public function testAnswersByWeightForThePackageSplit(): void {
+		$api = $this->createApi(new Client(), 'packages', 5, 1, getenv('FRENET_MOCK_URL') . '/shipping/quote');
+		$heavy = $api->quote($this->createHeavyRequest(3));
+		$package = $api->quote($this->createHeavyRequest(2));
+
+		self::assertSame(['Jadlog'], array_map(static fn (Service $service): string => $service->getCarrier(), $heavy->getServices()));
+		self::assertSame('Peso excedido', $heavy->getErrors()[0]['message']);
+		self::assertSame([40.0, 80.0, 80.0], array_map(static fn (Service $service): float => $service->getPrice(), $package->getServices()));
+		self::assertSame(6, $package->getServices()[1]->getDeliveryTime());
+	}
+
+	public function testAnswersTooManyRequestsForTheFifteenKiloPackageWhenBusy(): void {
+		$api = $this->createApi(new Client(), 'packages-busy', 5, 1, getenv('FRENET_MOCK_URL') . '/shipping/quote');
+
+		try {
+			$api->quote($this->createHeavyRequest(1));
+			self::fail('Expected the busy mock to refuse the 15 kg package');
+		} catch (UnavailableException $exception) {
+			self::assertStringContainsString('HTTP 429: Too many requests', $exception->getMessage());
+		}
+
+		self::assertCount(3, $api->quote($this->createHeavyRequest(2))->getServices());
+	}
+
+	public function testSendsAMessageWithEachServiceThatCanBeOffered(): void {
+		$api = $this->createApi(new Client(), 'packages-msg', 5, 1, getenv('FRENET_MOCK_URL') . '/shipping/quote');
+		$messages = static fn (Result $result): array => array_map(static fn (Service $service): string => $service->getMessage(), $result->getServices());
+
+		self::assertSame(['Entrega aos sábados', 'Área de risco', 'Coleta em 2 dias úteis'], $messages($api->quote($this->createHeavyRequest(1))));
+		self::assertSame(['Área de risco', 'Área de risco', 'Coleta em 2 dias úteis'], $messages($api->quote($this->createHeavyRequest(2))));
+		self::assertSame(['Coleta em 2 dias úteis'], $messages($api->quote($this->createHeavyRequest(3))));
+	}
+
 	/**
 	 * Api with the given client and token, logging errors only.
 	 *
@@ -431,5 +465,16 @@ final class ApiTest extends TestCase {
 	 */
 	private function createRequest(int $quantity = 1): Request {
 		return new Request('01310100', '20040020', 'BR', 100.0, '', [new Item(1.0, 16.0, 2.0, 11.0, $quantity, 'product 11', '')], '4.1.0.4');
+	}
+
+	/**
+	 * Request with a line of laptops of 15 kg each.
+	 *
+	 * @param int $quantity
+	 *
+	 * @return Request
+	 */
+	private function createHeavyRequest(int $quantity): Request {
+		return new Request('01310100', '20040020', 'BR', 100.0, '', [new Item(15.0, 30.0, 4.0, 20.0, $quantity, 'MBA', '')], '4.1.0.4');
 	}
 }
