@@ -156,11 +156,11 @@ class Frenet extends Model {
 		}
 
 		if ($result->getErrors() !== []) {
-			$this->logAnswer($log, $simulation, 'Services with an error were left out of the quote', ['services' => $result->getErrors(), 'request' => $request->toArray()]);
+			$this->logProblem($log, $simulation, 'Services with an error were left out of the quote', ['services' => $result->getErrors(), 'request' => $request->toArray()]);
 		}
 
 		if ($result->getServices() === []) {
-			$this->logAnswer($log, $simulation, 'Quote returned no service' . ($result->getMessage() !== '' ? ': ' . $result->getMessage() : ''), ['request' => $request->toArray()]);
+			$this->logProblem($log, $simulation, 'Quote returned no service' . ($result->getMessage() !== '' ? ': ' . $result->getMessage() : ''), ['request' => $request->toArray()]);
 
 			return $this->getMethod($config, [], $this->language->get('error_no_services'));
 		}
@@ -171,7 +171,7 @@ class Frenet extends Model {
 	}
 
 	/**
-	 * Logs an API answer problem as an error at checkout and only in debug for the simulator, which buyers call more.
+	 * Logs a quote problem as an error at checkout and only in debug for the simulator, which buyers call more.
 	 *
 	 * @param FrenetLog            $log
 	 * @param bool                 $simulation
@@ -180,7 +180,7 @@ class Frenet extends Model {
 	 *
 	 * @return void
 	 */
-	private function logAnswer(FrenetLog $log, bool $simulation, string $message, array $context): void {
+	private function logProblem(FrenetLog $log, bool $simulation, string $message, array $context): void {
 		if ($simulation) {
 			$log->debug($message, $context);
 		} else {
