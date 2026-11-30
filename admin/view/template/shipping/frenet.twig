@@ -134,6 +134,30 @@
           </div>
           {% endfor %}
           <div class="row mb-3">
+            <label for="input-package-split" class="col-sm-2 col-form-label">{{ entry_package_split }}</label>
+            <div class="col-sm-10">
+              <select name="shipping_frenet_package_split" id="input-package-split" class="form-select">
+                <option value="1"{% if shipping_frenet_package_split %} selected{% endif %}>{{ text_enabled }}</option>
+                <option value="0"{% if not shipping_frenet_package_split %} selected{% endif %}>{{ text_disabled }}</option>
+              </select>
+              <div class="form-text">{{ help_package_split }}</div>
+            </div>
+          </div>
+          <div class="row mb-3">
+            <label for="input-package-max-weight" class="col-sm-2 col-form-label">{{ entry_package_max_weight }}</label>
+            <div class="col-sm-10">
+              <input type="number" name="shipping_frenet_package_max_weight" value="{{ shipping_frenet_package_max_weight|escape }}" min="0" step="any" id="input-package-max-weight" class="form-control"/>
+              <div class="form-text">{{ help_package_max_weight }}</div>
+            </div>
+          </div>
+          <div class="row mb-3">
+            <label for="input-max-unit-quantity" class="col-sm-2 col-form-label">{{ entry_max_unit_quantity }}</label>
+            <div class="col-sm-10">
+              <input type="number" name="shipping_frenet_max_unit_quantity" value="{{ shipping_frenet_max_unit_quantity|escape }}" min="1" step="1" placeholder="{{ max_unit_quantity_default }}" id="input-max-unit-quantity" class="form-control"/>
+              <div class="form-text">{{ help_max_unit_quantity }}</div>
+            </div>
+          </div>
+          <div class="row mb-3">
             <label for="input-timeout" class="col-sm-2 col-form-label">{{ entry_timeout }}</label>
             <div class="col-sm-10">
               <input type="number" name="shipping_frenet_timeout" value="{{ shipping_frenet_timeout|escape }}" min="{{ timeout_min }}" max="{{ timeout_max }}" step="1" id="input-timeout" class="form-control"/>

@@ -81,6 +81,9 @@ class Frenet extends Controller {
 		'shipping_frenet_minimum_width',
 		'shipping_frenet_minimum_length',
 		'shipping_frenet_default_weight',
+		'shipping_frenet_package_split',
+		'shipping_frenet_package_max_weight',
+		'shipping_frenet_max_unit_quantity',
 		'shipping_frenet_timeout',
 		'shipping_frenet_attempts',
 		'shipping_frenet_simulator',
@@ -146,6 +149,10 @@ class Frenet extends Controller {
 		$data['shipping_frenet_minimum_width'] = $this->formatNumber($config->getMinimumWidth());
 		$data['shipping_frenet_minimum_length'] = $this->formatNumber($config->getMinimumLength());
 		$data['shipping_frenet_default_weight'] = $this->formatNumber($config->getDefaultWeight());
+		$data['shipping_frenet_package_split'] = $config->isPackageSplitEnabled();
+		$data['shipping_frenet_package_max_weight'] = $this->formatNumber($config->getPackageMaxWeight());
+		$data['shipping_frenet_max_unit_quantity'] = $config->getMaxUnitQuantity();
+		$data['max_unit_quantity_default'] = FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT;
 		$data['shipping_frenet_timeout'] = $config->getTimeout();
 		$data['shipping_frenet_attempts'] = $config->getAttempts();
 		$data['shipping_frenet_simulator'] = $config->isSimulatorEnabled();
@@ -240,6 +247,12 @@ class Frenet extends Controller {
 
 			[$values, $adjusted] = $this->adjust($values);
 
+			$values['shipping_frenet_package_split'] = $values['shipping_frenet_package_split'] === '1' ? '1' : '0';
+
+			if ($values['shipping_frenet_package_split'] === '1' && (float)$values['shipping_frenet_package_max_weight'] > FrenetConfig::CORREIOS_MAX_WEIGHT) {
+				$adjusted[] = sprintf($this->language->get('text_package_over_correios'), $this->formatNumber(FrenetConfig::CORREIOS_MAX_WEIGHT));
+			}
+
 			$virtual_fee = FrenetConfig::parsePositive($values['shipping_frenet_virtual_fee_amount']);
 
 			$values['shipping_frenet_virtual_fee'] = $values['shipping_frenet_virtual_fee'] === '1' ? '1' : '0';
@@ -255,7 +268,7 @@ class Frenet extends Controller {
 			$json['shipping_frenet_token'] = '';
 			$json['shipping_frenet_virtual_fee_amount'] = $this->formatAmount($virtual_fee);
 
-			foreach (array_merge(['shipping_frenet_postcode', 'shipping_frenet_additional_days', 'shipping_frenet_simulator_limit'], array_keys($this->getRanges()), array_keys($this->getMinimums())) as $field) {
+			foreach (array_merge(['shipping_frenet_postcode', 'shipping_frenet_additional_days', 'shipping_frenet_simulator_limit', 'shipping_frenet_max_unit_quantity'], array_keys($this->getRanges()), array_keys($this->getMinimums())) as $field) {
 				$json[$field] = $values[$field];
 			}
 		}
@@ -364,6 +377,15 @@ class Frenet extends Controller {
 		$simulator_limit = $values['shipping_frenet_simulator_limit'];
 		$values['shipping_frenet_simulator_limit'] = (string)($simulator_limit !== '' ? (int)$simulator_limit : FrenetConfig::SIMULATOR_LIMIT_DEFAULT);
 
+		$max_quantity = $values['shipping_frenet_max_unit_quantity'];
+		$valid_quantity = ctype_digit($max_quantity) && (int)$max_quantity > 0;
+
+		if ($max_quantity !== '' && !$valid_quantity) {
+			$adjusted[] = sprintf($this->language->get('text_default_used'), $this->language->get('entry_max_unit_quantity'), FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT);
+		}
+
+		$values['shipping_frenet_max_unit_quantity'] = (string)($valid_quantity ? (int)$max_quantity : FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT);
+
 		foreach ($this->getMinimums() as $field => [$label, $default]) {
 			$value = FrenetConfig::parsePositive($values[$field]);
 
@@ -397,10 +419,11 @@ class Frenet extends Controller {
 	 */
 	private function getMinimums(): array {
 		return [
-			'shipping_frenet_minimum_height' => ['entry_minimum_height', FrenetConfig::DEFAULT_HEIGHT],
-			'shipping_frenet_minimum_width'  => ['entry_minimum_width', FrenetConfig::DEFAULT_WIDTH],
-			'shipping_frenet_minimum_length' => ['entry_minimum_length', FrenetConfig::DEFAULT_LENGTH],
-			'shipping_frenet_default_weight' => ['entry_default_weight', FrenetConfig::DEFAULT_WEIGHT]
+			'shipping_frenet_minimum_height'     => ['entry_minimum_height', FrenetConfig::DEFAULT_HEIGHT],
+			'shipping_frenet_minimum_width'      => ['entry_minimum_width', FrenetConfig::DEFAULT_WIDTH],
+			'shipping_frenet_minimum_length'     => ['entry_minimum_length', FrenetConfig::DEFAULT_LENGTH],
+			'shipping_frenet_default_weight'     => ['entry_default_weight', FrenetConfig::DEFAULT_WEIGHT],
+			'shipping_frenet_package_max_weight' => ['entry_package_max_weight', FrenetConfig::PACKAGE_MAX_WEIGHT_DEFAULT]
 		];
 	}
 
