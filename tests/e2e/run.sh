@@ -374,6 +374,11 @@ else
 	[ "$(sql "SELECT CONCAT(title, '=', ROUND(value, 2)) FROM oc_order_total WHERE order_id = $order AND code = 'frenet'")" = 'Order processing fee=4.90' ] || fail "the order of the e-book did not keep the fee once"
 	[ "$(sql "SELECT COUNT(*) FROM oc_order_total WHERE order_id = $order AND code = 'shipping'")" = 0 ] || fail "the order of the e-book got a shipping total"
 
+	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee with a free shipping coupon and with a discount coupon"
+	sql "SET SESSION sql_mode = 'NO_ENGINE_SUBSTITUTION'; DELETE FROM oc_cart;
+		INSERT INTO oc_coupon SET name = 'Frete gratis', code = 'FRETEGRATIS', type = 'F', discount = 0, logged = 0, shipping = 1, total = 0, date_start = '2020-01-01', date_end = '2099-12-31', uses_total = 100, uses_customer = 100, status = 1, date_added = NOW()"
+	playwright @virtual-fee-coupon
+
 	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee turned off"
 	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = '0' WHERE \`key\` = 'shipping_frenet_virtual_fee'"
 	playwright @virtual-fee-off

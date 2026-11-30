@@ -932,6 +932,26 @@ test('@virtual-fee-virtual charges the fee once in the totals of a cart without 
 	expect(errors).toEqual([]);
 });
 
+test('@virtual-fee-coupon waives the fee with a free shipping coupon and keeps it with a discount coupon', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+	await loginCustomer(page);
+
+	const added = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_EBOOK), quantity: '1' } });
+
+	expect(added.ok()).toBeTruthy();
+
+	await applyCoupon(page, 'FRETEGRATIS');
+	expect(await cartTotals(page)).not.toContain(VIRTUAL_FEE.name);
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-free.png'), fullPage: true });
+
+	await applyCoupon(page, 'FRENET10');
+	expect(await cartTotals(page)).toMatch(/Order processing fee\s+\$4\.90/);
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-discount.png'), fullPage: true });
+	expect(errors).toEqual([]);
+});
+
 test('@virtual-fee-off charges no fee once it is turned off', async ({ page }, testInfo) => {
 	const errors = watch(page);
 
