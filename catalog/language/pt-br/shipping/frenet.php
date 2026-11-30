@@ -16,6 +16,7 @@ $_['button_simulator']               = 'Calcular';
 $_['text_simulator_loading']         = 'Calculando...';
 $_['error_simulator_postcode']       = 'Informe um CEP válido, como 01310-100.';
 $_['error_simulator_quantity']       = 'Informe a quantidade para calcular o frete.';
+$_['error_simulator_maximum']        = 'A quantidade máxima para calcular o frete é %s.';
 $_['error_simulator_option']         = 'Escolha %s para calcular o frete.';
 $_['error_simulator_subscription']   = 'Escolha uma assinatura para calcular o frete.';
 $_['error_simulator_minimum']        = 'A quantidade mínima deste produto é %s.';
