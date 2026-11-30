@@ -103,6 +103,14 @@ check_total_install() {
 	[ "$(total_permissions access)" = 1 ] && [ "$(total_permissions modify)" = 1 ] || fail "the admin group did not get the permissions of the Frenet total"
 }
 
+set_setting() {
+	sql "DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_$1'; INSERT INTO oc_setting (store_id, code, \`key\`, value, serialized) VALUES (0, 'shipping_frenet', 'shipping_frenet_$1', '$2', 0)"
+}
+
+clear_quote_cache() {
+	dc exec -T web sh -c 'rm -f "$(php -r "require \"/var/www/html/config.php\"; echo DIR_CACHE;")"cache.frenet.quote.*'
+}
+
 last_order() {
 	sql "SELECT MAX(order_id) FROM oc_order WHERE order_status_id > 0"
 }
@@ -383,6 +391,71 @@ else
 	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = '0' WHERE \`key\` = 'shipping_frenet_virtual_fee'"
 	playwright @virtual-fee-off
 	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = '$TOKEN' WHERE \`key\` = 'shipping_frenet_token'"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: package split turned off, with 3 notebooks of 15 kg"
+	add_product 1008 'E2E-NOTEBOOK-15KG' 100 1 15 kg 30 4 20 cm
+	add_product 1009 'E2E-SACO-4KG5' 20 1 4.5 kg 30 10 20 cm
+	add_product 1010 'E2E-GELADEIRA-35KG' 500 1 35 kg 60 60 170 cm
+	sql "DELETE FROM oc_cart"
+	set_setting token packages
+	clear_quote_cache
+	playwright @packages-off
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: package split turned on in the settings"
+	playwright @packages-settings
+	settings=$(sql "SELECT CONCAT(\`key\`, '=', value) FROM oc_setting WHERE \`key\` IN ('shipping_frenet_package_split', 'shipping_frenet_package_max_weight', 'shipping_frenet_max_unit_quantity') ORDER BY \`key\`")
+	[ "$settings" = "$(printf 'shipping_frenet_max_unit_quantity=5000\nshipping_frenet_package_max_weight=30\nshipping_frenet_package_split=1')" ] || fail "the package split was saved as: $(tr '\n' ' ' <<< "$settings")"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: 45 kg in packages of 30 and 15 kg, in the simulator, at checkout and in the order"
+	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit"
+	clear_quote_cache
+	playwright @packages-split
+	order=$(last_order)
+	[ "$(sql "SELECT ROUND(value, 2) FROM oc_order_total WHERE order_id = $order AND code = 'shipping'")" = 65.00 ] || fail "the order did not keep the PAC of the packages"
+	[[ "$(sql "SELECT shipping_method FROM oc_order WHERE order_id = $order")" == *PAC* ]] || fail "the order does not keep the name of the PAC of the packages"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: 58.5 kg in packages of 27, 27 and 4.5 kg, the last without PAC"
+	sql "DELETE FROM oc_cart"
+	clear_quote_cache
+	playwright @packages-missing
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: a fridge of 35 kg, heavier than the package"
+	sql "DELETE FROM oc_cart"
+	clear_quote_cache
+	playwright @packages-heavy
+	grep -q 'ERROR Cart of 50 kg quoted whole, without Correios split in packages: one unit of E2E-GELADEIRA-35KG weighs 35 kg, more than the package limit of 30 kg' <<< "$(store_log frenet.log)" || fail "frenet.log does not say why the cart with the fridge was not split"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: maximum quantity per line of 2"
+	sql "DELETE FROM oc_cart"
+	set_setting max_unit_quantity 2
+	clear_quote_cache
+	playwright @packages-quantity
+	set_setting max_unit_quantity 5000
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: messages of the Frenet API in the rate names, with the token packages-msg"
+	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit"
+	set_setting token packages-msg
+	clear_quote_cache
+	playwright @packages-messages
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: the package of 15 kg answered with 429 in every attempt, with the token packages-busy"
+	sql "DELETE FROM oc_cart"
+	set_setting token packages-busy
+	clear_quote_cache
+	playwright @packages-busy
+	grep -q 'ERROR Package 2 could not be quoted, Correios left out: The Frenet API gave no usable answer after 3 attempt(s). Last error: HTTP 429: Too many requests' <<< "$(store_log frenet.log)" || fail "frenet.log does not say that package 2 left Correios out"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: simulator limited to 5 quotes per IP and minute, with simulations of 3 quotes each"
+	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit"
+	set_setting token packages
+	set_setting simulator_limit 5
+	clear_quote_cache
+	playwright @packages-simulator-limit
+	frenet_log=$(store_log frenet.log)
+	[ "$(grep -c 'Simulator quote limit reached (5 quotes per 60 seconds)' <<< "$frenet_log")" = 1 ] || fail "frenet.log does not have the block of the split simulations exactly once"
+	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit; DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_simulator_limit'"
+	set_setting package_split 0
+	set_setting token "$TOKEN"
 
 	echo "Running Playwright $PLAYWRIGHT_VERSION: settings saved with a postcode of 4 digits and Frenet enabled without a token"
 	sql "DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_token'; DELETE FROM oc_cart"
