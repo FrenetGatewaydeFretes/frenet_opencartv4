@@ -39,8 +39,15 @@ const ITEMS = {
 			item({ Weight: 0.453592, Length: 20, Height: 5, Width: 12, SKU: 'E2E-OZ-MM' }),
 			item({ Weight: 1, Length: 16, Height: 2, Width: 11, SKU: 'E2E-SEM-MEDIDAS' })
 		]
+	},
+	unknown: {
+		products: [[1007, 1]],
+		coupon: '',
+		invoice: 40,
+		items: [item({ Weight: 2, Length: 30, Height: 2, Width: 20, SKU: 'E2E-SEM-CLASSE' })]
 	}
 };
+const SIMULATOR_UNITS = { 1003: ITEMS.units.items[0], 1007: ITEMS.unknown.items[0] };
 const readRequests = () => (fs.existsSync(REQUESTS) ? fs.readFileSync(REQUESTS, 'utf8').split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line)) : []);
 const SIMULATOR_ROUTE = 'index.php?route=extension/opencartfrenetv4/shipping/frenet|quote';
 const SIMULATOR_POSTCODE = 'Enter a valid postcode, such as 01310-100.';
@@ -731,6 +738,31 @@ test('@simulator-off shows no simulator and refuses its quotes when turned off',
 	const response = await page.request.post(SIMULATOR_ROUTE, { form: SIMULATOR_FORM });
 
 	expect((await response.json()).error.warning).toBe('The shipping estimate is turned off.');
+	expect(errors).toEqual([]);
+});
+
+test('@simulator-units sends the product page to Frenet in kilograms and centimetres, also without unit classes', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+
+	for (const [product_id, expected] of Object.entries(SIMULATOR_UNITS)) {
+		await test.step(`Product ${product_id}`, async () => {
+			const sent = readRequests().length;
+
+			await openProduct(page, product_id);
+			await simulate(page, '20040-020', '1');
+			await expect(page.locator('#frenet-simulator-result tr')).not.toHaveCount(0);
+			await expect.poll(() => readRequests().length).toBeGreaterThan(sent);
+			await page.screenshot({ path: testInfo.outputPath(`simulator-units-${product_id}.png`), fullPage: true });
+
+			const request = readRequests().at(-1);
+
+			expect(request.headers.token).toBe('simulator-units');
+			expect(request.body.ShippingItemArray).toEqual([expected]);
+		});
+	}
+
 	expect(errors).toEqual([]);
 });
 

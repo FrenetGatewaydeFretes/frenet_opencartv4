@@ -63,6 +63,8 @@ add_products() {
 	add_product 1003 'E2E-LB-IN' 30 1 2 lb 8 4 6 in
 	add_product 1004 'E2E-OZ-MM' 20 1 16 oz 200 50 120 mm
 	add_product 1005 'E2E-SEM-MEDIDAS' 10 1 0 kg 0 0 0 cm
+	add_product 1007 'E2E-SEM-CLASSE' 40 1 2 kg 30 2 20 cm
+	sql "UPDATE oc_product SET weight_class_id = 0, length_class_id = 0 WHERE product_id = 1007"
 
 	if [ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'opencart' AND TABLE_NAME = 'oc_product_code'")" = 1 ]; then
 		sql "INSERT INTO oc_product_code (product_id, code, value) VALUES (1001, 'SKU', 'CAM-AZ-M')"
@@ -279,14 +281,18 @@ else
 	frenet_log=$(store_log frenet.log)
 	[ "$(grep -c 'Quote attempt 1/1 failed: HTTP 503: Mock failing every other quote' <<< "$frenet_log")" = 1 ] || fail "frenet.log does not have exactly one failed quote of the flaky token"
 
-	echo "Adding a shirt on sale, an e-book without shipping, products in lb and inches, in oz and millimetres and without measures, and a 10% coupon"
+	echo "Adding a shirt on sale, an e-book without shipping, products in lb and inches, in oz and millimetres, without measures and without unit classes, and a 10% coupon"
 	add_products
 
-	for scenario in mixed units; do
+	for scenario in mixed units unknown; do
 		echo "Running Playwright $PLAYWRIGHT_VERSION: quote of the $scenario cart"
 		sql "DELETE FROM oc_cart"
 		E2E_SCENARIO=$scenario playwright @items
 	done
+
+	frenet_log=$(store_log frenet.log)
+	grep -q 'ERROR Products with a weight or length class the store does not have were converted from the store default class {"products":\[{"product_id":1007,"weight_class_id":0,"converted_from":1},{"product_id":1007,"length_class_id":0,"converted_from":1}\]}' <<< "$frenet_log" \
+		|| fail "frenet.log does not name the product without unit classes"
 
 	echo "Running Playwright $PLAYWRIGHT_VERSION: Frenet block with a postcode of 4 digits"
 	sql "DELETE FROM oc_cart; UPDATE oc_address SET postcode = '2004'"
@@ -299,6 +305,10 @@ else
 	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit; UPDATE oc_setting SET value = 'simulator' WHERE \`key\` = 'shipping_frenet_token'; UPDATE oc_product SET minimum = 2 WHERE product_id = 1005"
 	playwright @simulator-page
 	sql "UPDATE oc_product SET minimum = 1 WHERE product_id = 1005"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: simulator in kg and cm for a product in lb and inches and for one without unit classes"
+	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit; UPDATE oc_setting SET value = 'simulator-units' WHERE \`key\` = 'shipping_frenet_token'"
+	playwright @simulator-units
 
 	echo "Running Playwright $PLAYWRIGHT_VERSION: simulator limited to 3 quotes per IP and minute"
 	sql "DELETE FROM oc_cart; DELETE FROM oc_frenet_simulator_limit; DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_simulator_limit'; INSERT INTO oc_setting (store_id, code, \`key\`, value, serialized) VALUES (0, 'shipping_frenet', 'shipping_frenet_simulator_limit', '3', 0)"
