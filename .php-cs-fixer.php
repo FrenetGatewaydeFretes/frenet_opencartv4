@@ -180,6 +180,8 @@ return $config
             __DIR__ . '/admin/controller/shipping/frenet.php',
             __DIR__ . '/catalog/controller/shipping/frenet.php',
             __DIR__ . '/catalog/model/shipping/frenet.php',
+            __DIR__ . '/admin/controller/total/frenet.php',
+            __DIR__ . '/catalog/model/total/frenet.php',
         ])
     )
 ;
