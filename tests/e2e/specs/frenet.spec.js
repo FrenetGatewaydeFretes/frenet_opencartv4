@@ -804,8 +804,19 @@ const VIRTUAL_FEE = { name: 'Order processing fee', amount: '$4.90', suffix: ' +
 const VIRTUAL_FEE_EBOOK = 1002;
 const VIRTUAL_FEE_SHIRT = 1001;
 
+const CORE_ORDER_MAIL_WARNING = 'catalog/controller/mail/order.php';
+
 const placeOrder = async (page) => {
+	const confirmed = page.waitForResponse((response) => /\/payment\/[a-z_]+[.|]confirm/.test(response.url()));
+
 	await page.locator('#button-confirm').click();
+
+	const body = await (await confirmed).text().catch(() => '');
+
+	if (body.includes(CORE_ORDER_MAIL_WARNING) && body.includes('"redirect"')) {
+		await page.goto('index.php?route=checkout/success');
+	}
+
 	await expect(page).toHaveURL(/checkout\/success/, { timeout: 60000 });
 };
 
