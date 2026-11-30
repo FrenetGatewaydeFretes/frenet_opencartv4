@@ -67,6 +67,11 @@ class Config {
 	 */
 	public const DEFAULT_WEIGHT = 1.0;
 
+	/**
+	 * @var int
+	 */
+	public const SIMULATOR_LIMIT_DEFAULT = 60;
+
 	public function __construct(private CoreConfig $config) {}
 
 	/**
@@ -164,6 +169,24 @@ class Config {
 	}
 
 	/**
+	 * Default weight class of the store, the one the product form suggests, or 0 when it is not set.
+	 *
+	 * @return int
+	 */
+	public function getStoreWeightClassId(): int {
+		return $this->getStoreClassId('config_weight_class_id');
+	}
+
+	/**
+	 * Default length class of the store, the one the product form suggests, or 0 when it is not set.
+	 *
+	 * @return int
+	 */
+	public function getStoreLengthClassId(): int {
+		return $this->getStoreClassId('config_length_class_id');
+	}
+
+	/**
 	 * Smallest height in centimetres sent for a product, also used when the product has none.
 	 *
 	 * @return float
@@ -215,6 +238,28 @@ class Config {
 	 */
 	public function getAttempts(): int {
 		return $this->getInRange('attempts', self::ATTEMPTS_DEFAULT, self::ATTEMPTS_MIN, self::ATTEMPTS_MAX);
+	}
+
+	/**
+	 * Whether the product page shows the shipping simulator, on until the store owner turns it off.
+	 *
+	 * @return bool
+	 */
+	public function isSimulatorEnabled(): bool {
+		$value = $this->get('simulator');
+
+		return $value === '' || (bool)$value;
+	}
+
+	/**
+	 * Simulator quotes each IP may ask per minute, 0 for no limit.
+	 *
+	 * @return int
+	 */
+	public function getSimulatorLimit(): int {
+		$value = $this->get('simulator_limit');
+
+		return is_numeric($value) ? max(0, (int)$value) : self::SIMULATOR_LIMIT_DEFAULT;
 	}
 
 	/**
@@ -278,6 +323,19 @@ class Config {
 		}
 
 		return max($min, min($max, (int)$value));
+	}
+
+	/**
+	 * Class id of a store setting, or 0 when it is not a number.
+	 *
+	 * @param string $key
+	 *
+	 * @return int
+	 */
+	private function getStoreClassId(string $key): int {
+		$value = $this->config->get($key);
+
+		return is_numeric($value) ? max(0, (int)$value) : 0;
 	}
 
 	/**

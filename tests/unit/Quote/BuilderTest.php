@@ -157,6 +157,42 @@ final class BuilderTest extends TestCase {
 		self::assertSame('BR', $request['RecipientCountry']);
 	}
 
+	public function testConvertsAClassTheStoreDoesNotHaveFromTheStoreDefaultClass(): void {
+		$builder = $this->createBuilder(['config_weight_class_id' => self::G, 'config_length_class_id' => self::MM]);
+		$items = $this->items([$this->product(['product_id' => 7, 'weight' => 500, 'weight_class_id' => 0, 'length' => 160, 'height' => 20, 'width' => 110, 'length_class_id' => 99])], $builder);
+
+		self::assertSame([0.5, 16.0, 2.0, 11.0], [$items[0]['Weight'], $items[0]['Length'], $items[0]['Height'], $items[0]['Width']]);
+		self::assertSame([
+			['product_id' => 7, 'weight_class_id' => 0, 'converted_from' => self::G],
+			['product_id' => 7, 'length_class_id' => 99, 'converted_from' => self::MM]
+		], $builder->getUnknownUnits());
+	}
+
+	public function testSendsAClassTheStoreDoesNotHaveAsKilogramsWhenTheStoreHasNoDefaultClass(): void {
+		$weight = new Weight([self::KG => ['unit' => 'kg', 'value' => 0.001], self::G => ['unit' => 'g', 'value' => 1.0]]);
+		$builder = $this->createBuilder([], $weight);
+		$items = $this->items([$this->product(['weight' => 2, 'weight_class_id' => 0])], $builder);
+
+		self::assertSame(2.0, $items[0]['Weight']);
+		self::assertSame([['product_id' => 40, 'weight_class_id' => 0, 'converted_from' => self::KG]], $builder->getUnknownUnits());
+	}
+
+	public function testReportsNoUnknownClassForAProductWithoutWeightOrMeasures(): void {
+		$builder = $this->createBuilder();
+		$items = $this->items([$this->product(['weight' => 0, 'weight_class_id' => 0, 'length' => 0, 'height' => 0, 'width' => 0, 'length_class_id' => 0])], $builder);
+
+		self::assertSame([1.0, 16.0, 2.0, 11.0], [$items[0]['Weight'], $items[0]['Length'], $items[0]['Height'], $items[0]['Width']]);
+		self::assertSame([], $builder->getUnknownUnits());
+	}
+
+	public function testReportsNoUnknownClassOnceTheCartHasOnlyClassesOfTheStore(): void {
+		$builder = $this->createBuilder();
+		$this->items([$this->product(['weight_class_id' => 0])], $builder);
+		$this->items([$this->product([])], $builder);
+
+		self::assertSame([], $builder->getUnknownUnits());
+	}
+
 	public function testRefusesAWeightClassThatDoesNotExist(): void {
 		$this->expectException(Exception::class);
 		$this->expectExceptionMessage('The weight class mapped to kilograms does not exist: 99');
