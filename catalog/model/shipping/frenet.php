@@ -12,6 +12,7 @@ use Frenet\Quote\Builder;
 use Frenet\Quote\Cache as QuoteCache;
 use Frenet\Quote\Catalog;
 use Frenet\Quote\Service;
+use Frenet\Quote\Splitter;
 use Frenet\Quote\UnavailableException;
 use Frenet\UnitClass;
 use Frenet\VirtualFee;
@@ -32,6 +33,11 @@ class Frenet extends Model {
 	 * @var int
 	 */
 	private const SIMULATION_ATTEMPTS = 1;
+
+	/**
+	 * @var int
+	 */
+	private int $sent_quotes = 0;
 
 	/**
 	 * Shipping method with one option per service the Frenet API offers, or a message in the Frenet block when the quote fails or no service serves the address.
@@ -56,6 +62,15 @@ class Frenet extends Model {
 	 */
 	public function getProductQuote(array $address, array $product): array {
 		return $this->quote($address, [$product], true);
+	}
+
+	/**
+	 * Requests sent to the Frenet API by the last quote of this model, retries included, counted by the simulator limit.
+	 *
+	 * @return int
+	 */
+	public function getSentQuotes(): int {
+		return $this->sent_quotes;
 	}
 
 	/**
@@ -140,6 +155,8 @@ class Frenet extends Model {
 		}
 
 		$request = null;
+		$api = null;
+		$this->sent_quotes = 0;
 
 		try {
 			$units = new UnitClass($this->db, DB_PREFIX);
@@ -151,7 +168,8 @@ class Frenet extends Model {
 			}
 
 			$cache = new QuoteCache($this->cache, !$simulation || $this->config->get('cache_engine') !== self::FILE_CACHE);
-			$result = (new Api(new Client(), $cache, $log, $config->getToken(), VERSION, $config->getTimeout(), $simulation ? self::SIMULATION_ATTEMPTS : $config->getAttempts()))->quote($request);
+			$api = new Api(new Client(), $cache, $log, $config->getToken(), VERSION, $config->getTimeout(), $simulation ? self::SIMULATION_ATTEMPTS : $config->getAttempts());
+			$result = $config->isPackageSplitEnabled() ? (new Splitter($api, $log, $config->getPackageMaxWeight(), $simulation))->quote($request) : $api->quote($request);
 		} catch (Throwable $exception) {
 			$context = $exception instanceof UnavailableException ? [] : ['exception' => $exception::class, 'at' => $exception->getFile() . ':' . $exception->getLine()];
 			$context += $request !== null ? ['request' => $request->toArray()] : ['postcode' => $address['postcode'] ?? ''];
@@ -159,6 +177,8 @@ class Frenet extends Model {
 			$log->error('Quote failed: ' . $exception->getMessage(), $context);
 
 			return $this->getMethod($config, [], $this->language->get('error_unavailable'));
+		} finally {
+			$this->sent_quotes = $api?->getSentCount() ?? 0;
 		}
 
 		if ($result->getErrors() !== []) {
