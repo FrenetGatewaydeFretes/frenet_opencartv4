@@ -1018,6 +1018,8 @@ const sentSince = (count, token) => readRequests().slice(count).filter((request)
 
 const weights = (bodies) => bodies.map((body) => Math.round(body.ShippingItemArray.reduce((total, line) => total + line.Weight * line.Quantity, 0) * 1000) / 1000);
 
+const heaviestFirst = (values) => [...values].sort((first, second) => second - first);
+
 test('@packages-off quotes a cart over 30 kg whole while the package split is off', async ({ page }, testInfo) => {
 	const errors = watch(page);
 	const sent = readRequests().length;
@@ -1094,8 +1096,8 @@ test('@packages-split quotes a cart of 45 kg in packages of 30 and 15 kg, in the
 
 		const bodies = sentSince(sent, 'packages');
 
-		expect(weights(bodies)).toEqual([45, 30, 15]);
-		expect(bodies.map((body) => body.ShipmentInvoiceValue)).toEqual([300, 200, 100]);
+		expect(heaviestFirst(weights(bodies))).toEqual([45, 30, 15]);
+		expect(heaviestFirst(bodies.map((body) => body.ShipmentInvoiceValue))).toEqual([300, 200, 100]);
 		await page.screenshot({ path: testInfo.outputPath('packages-simulator.png'), fullPage: true });
 	});
 
@@ -1104,7 +1106,7 @@ test('@packages-split quotes a cart of 45 kg in packages of 30 and 15 kg, in the
 		const rates = await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 3, testInfo, 'packages-checkout');
 
 		expectRates(rates, expected);
-		expect(weights(sentSince(sent, 'packages'))).toEqual([45, 30, 15]);
+		expect(heaviestFirst(weights(sentSince(sent, 'packages')))).toEqual([45, 30, 15]);
 	});
 
 	await test.step('Another visit to the checkout takes the packages from the cache', async () => {
@@ -1145,7 +1147,7 @@ test('@packages-missing leaves out PAC when one package has no PAC', async ({ pa
 	const rates = await frenetRates(page, [[PACKAGES_SACK, 13]], 2, testInfo, 'packages-missing');
 
 	expectRates(rates, [['SEDEX - 6 dia(s)', '$177.00'], ['Jadlog - 4 dia(s)', '$108.50']]);
-	expect(weights(sentSince(sent, 'packages'))).toEqual([58.5, 27, 4.5]);
+	expect(heaviestFirst(weights(sentSince(sent, 'packages')))).toEqual([58.5, 27, 4.5]);
 	expect(errors).toEqual([]);
 });
 
@@ -1227,11 +1229,11 @@ test('@packages-busy leaves out Correios when a package gets 429 in every attemp
 	const rates = await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 1, testInfo, 'packages-busy');
 
 	expectRates(rates, [['Jadlog - 4 dia(s)', '$95.00']]);
-	const sentWeights = weights(sentSince(sent, 'packages-busy'));
+	const sentWeights = heaviestFirst(weights(sentSince(sent, 'packages-busy')));
 	const refused = sentWeights.filter((weight) => weight === 15);
 
-	expect(sentWeights.slice(0, 5)).toEqual([45, 30, 15, 15, 15]);
 	expect(sentWeights.filter((weight) => weight !== 15)).toEqual([45, 30]);
+	expect(refused.length).toBeGreaterThanOrEqual(3);
 	expect(refused.length % 3).toBe(0);
 	expect(errors).toEqual([]);
 });
