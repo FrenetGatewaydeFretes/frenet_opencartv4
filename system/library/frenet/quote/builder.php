@@ -50,8 +50,8 @@ class Builder {
 		foreach ($this->filterShipped($products) as $product) {
 			$quantity = (int)$this->getNumber($product['quantity'] ?? 0);
 			$details = $catalog[(int)$this->getNumber($product['product_id'] ?? 0)] ?? ['sku' => $this->decode($product['model'] ?? ''), 'category' => ''];
-			$weight_class_id = $this->getKnownClass($this->weight, 'weight_class_id', $product, $this->config->getStoreWeightClassId(), $this->weight_class_id);
-			$length_class_id = $this->getKnownClass($this->length, 'length_class_id', $product, $this->config->getStoreLengthClassId(), $this->length_class_id);
+			$weight_class_id = $this->getKnownClass($this->weight, 'weight_class_id', ['weight'], $product, $this->config->getStoreWeightClassId(), $this->weight_class_id);
+			$length_class_id = $this->getKnownClass($this->length, 'length_class_id', ['length', 'height', 'width'], $product, $this->config->getStoreLengthClassId(), $this->length_class_id);
 			$weight = $this->toKilograms($this->getNumber($product['weight'] ?? 0) / $quantity, $weight_class_id);
 
 			$items[] = new Item(
@@ -105,20 +105,22 @@ class Builder {
 	}
 
 	/**
-	 * Class of the line when the store has it, else the store default class, else the Frenet class, noted as unknown.
+	 * Class of the line when the store has it or nothing is measured, else the store default class, else the Frenet one.
 	 *
 	 * @param Length|Weight        $unit
 	 * @param string               $field
+	 * @param array<int, string>   $measures
 	 * @param array<string, mixed> $product
 	 * @param int                  $store_class_id
 	 * @param int                  $frenet_class_id
 	 *
 	 * @return int
 	 */
-	private function getKnownClass(Length|Weight $unit, string $field, array $product, int $store_class_id, int $frenet_class_id): int {
+	private function getKnownClass(Length|Weight $unit, string $field, array $measures, array $product, int $store_class_id, int $frenet_class_id): int {
 		$class_id = (int)$this->getNumber($product[$field] ?? 0);
+		$measured = array_filter($measures, fn (string $measure): bool => $this->getNumber($product[$measure] ?? 0) > 0);
 
-		if ($unit->getUnit($class_id) !== '') {
+		if ($measured === [] || $unit->getUnit($class_id) !== '') {
 			return $class_id;
 		}
 

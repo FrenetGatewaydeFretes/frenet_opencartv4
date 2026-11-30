@@ -177,6 +177,14 @@ final class BuilderTest extends TestCase {
 		self::assertSame([['product_id' => 40, 'weight_class_id' => 0, 'converted_from' => self::KG]], $builder->getUnknownUnits());
 	}
 
+	public function testReportsNoUnknownClassForAProductWithoutWeightOrMeasures(): void {
+		$builder = $this->createBuilder();
+		$items = $this->items([$this->product(['weight' => 0, 'weight_class_id' => 0, 'length' => 0, 'height' => 0, 'width' => 0, 'length_class_id' => 0])], $builder);
+
+		self::assertSame([1.0, 16.0, 2.0, 11.0], [$items[0]['Weight'], $items[0]['Length'], $items[0]['Height'], $items[0]['Width']]);
+		self::assertSame([], $builder->getUnknownUnits());
+	}
+
 	public function testReportsNoUnknownClassOnceTheCartHasOnlyClassesOfTheStore(): void {
 		$builder = $this->createBuilder();
 		$this->items([$this->product(['weight_class_id' => 0])], $builder);
