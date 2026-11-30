@@ -162,6 +162,20 @@ final class ConfigTest extends TestCase {
 		self::assertSame(0, $this->createConfig([])->getStoreWeightClassId());
 	}
 
+	public function testReadsTheVirtualFeeOnlyWhenItIsOnAndGreaterThanZero(): void {
+		self::assertSame(4.9, $this->createConfig(['shipping_frenet_virtual_fee' => '1', 'shipping_frenet_virtual_fee_amount' => ' 4,90 '])->getVirtualFee());
+		self::assertSame(12.5, $this->createConfig(['shipping_frenet_virtual_fee' => 1, 'shipping_frenet_virtual_fee_amount' => '12.5'])->getVirtualFee());
+		self::assertSame(0.0, $this->createConfig(['shipping_frenet_virtual_fee' => '0', 'shipping_frenet_virtual_fee_amount' => '4.90'])->getVirtualFee());
+		self::assertSame(0.0, $this->createConfig(['shipping_frenet_virtual_fee' => '1', 'shipping_frenet_virtual_fee_amount' => '-1'])->getVirtualFee());
+		self::assertSame(0.0, $this->createConfig(['shipping_frenet_virtual_fee' => '1', 'shipping_frenet_virtual_fee_amount' => 'abc'])->getVirtualFee());
+		self::assertSame(0.0, $this->createConfig([])->getVirtualFee());
+	}
+
+	public function testReadsTheVirtualFeeNameTrimmed(): void {
+		self::assertSame('Embalagem &amp; manuseio', $this->createConfig(['shipping_frenet_virtual_fee_name' => ' Embalagem &amp; manuseio '])->getVirtualFeeName());
+		self::assertSame('', $this->createConfig([])->getVirtualFeeName());
+	}
+
 	public function testReadsTheMinimumMeasuresAndTheDefaultWeight(): void {
 		$config = $this->createConfig([
 			'shipping_frenet_minimum_height' => '3',
