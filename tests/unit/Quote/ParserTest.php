@@ -72,6 +72,13 @@ final class ParserTest extends TestCase {
 		self::assertSame([], (new Parser())->parse('{"ShippingSevicesArray":"none"}')->getServices());
 	}
 
+	public function testReadsTheCarrierAndTheMessageOfAServiceThatCanBeOffered(): void {
+		$services = (new Parser())->parse('{"ShippingSevicesArray":[{"ServiceCode":"03298","ServiceDescription":"PAC","ShippingPrice":"30.00","Carrier":"Correios","Msg":" Área de risco "},{"ServiceCode":"JADLOG","ServiceDescription":"Jadlog","ShippingPrice":"50.00","Carrier":null,"Msg":null}]}')->getServices();
+
+		self::assertSame(['Correios', ''], [$services[0]->getCarrier(), $services[1]->getCarrier()]);
+		self::assertSame(['Área de risco', ''], [$services[0]->getMessage(), $services[1]->getMessage()]);
+	}
+
 	public function testRefusesABodyThatIsNotJson(): void {
 		$this->expectException(Exception::class);
 		$this->expectExceptionMessage('The Frenet API answered with invalid JSON');
