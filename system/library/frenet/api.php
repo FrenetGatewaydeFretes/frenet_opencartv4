@@ -26,10 +26,15 @@ class Api {
 	 */
 	private const RETRY_DELAY = 300000;
 
+	/**
+	 * @var int
+	 */
+	private int $sent = 0;
+
 	public function __construct(private Client $client, private Cache $cache, private Log $log, private string $token, private string $opencart_version, private int $timeout, private int $attempts, private string $quote_url = self::QUOTE_URL) {}
 
 	/**
-	 * Services for the request from the cache or the API, retrying timeouts, 5xx and unreadable answers but never a refusal.
+	 * Services for the request from the cache or the API, retrying timeouts, 408, 429, 5xx and unreadable answers only.
 	 *
 	 * @param Request $request
 	 *
@@ -38,72 +43,152 @@ class Api {
 	 * @return Result
 	 */
 	public function quote(Request $request): Result {
-		$payload = $request->toArray();
-		$body = json_encode($payload);
+		$result = $this->quoteAll([$request])[0];
 
-		if ($body === false) {
-			throw new UnavailableException('Could not encode the quote request: ' . json_last_error_msg());
+		if ($result instanceof UnavailableException) {
+			throw $result;
 		}
 
-		$key = $this->cache->getKey($this->token, $body);
-		$cached = $this->readCache($key);
+		return $result;
+	}
 
-		if ($cached !== null) {
-			$this->log->debug('Quote served from the cache', ['key' => $key, 'body' => $payload]);
-
-			return $cached;
-		}
-
-		$headers = $this->getHeaders();
+	/**
+	 * Quotes the requests at the same time, each from the cache or the API once even when repeated, with the attempts.
+	 *
+	 * @param array<int|string, Request> $requests
+	 *
+	 * @return array<int|string, Result|UnavailableException>
+	 */
+	public function quoteAll(array $requests): array {
+		$results = [];
+		$bodies = [];
+		$keys = [];
+		$owners = [];
+		$copies = [];
 		$attempts = max(1, $this->attempts);
-		$error = '';
 
-		$this->log->debug('Quote request', ['url' => $this->quote_url, 'headers' => $headers, 'body' => $payload]);
+		foreach ($requests as $index => $request) {
+			$payload = $request->toArray();
+			$body = json_encode($payload);
 
-		for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+			if ($body === false) {
+				$results[$index] = new UnavailableException('Could not encode the quote request: ' . json_last_error_msg());
+
+				continue;
+			}
+
+			$keys[$index] = $this->cache->getKey($this->token, $body);
+
+			if (isset($owners[$keys[$index]])) {
+				$copies[$index] = $owners[$keys[$index]];
+
+				continue;
+			}
+
+			$owners[$keys[$index]] = $index;
+			$cached = $this->readCache($keys[$index]);
+
+			if ($cached !== null) {
+				$this->log->debug('Quote served from the cache', $this->label(['key' => $keys[$index], 'body' => $payload], $requests, $index));
+				$results[$index] = $cached;
+
+				continue;
+			}
+
+			$bodies[$index] = $body;
+			$this->log->debug('Quote request', $this->label(['url' => $this->quote_url, 'headers' => $this->getHeaders(), 'body' => $payload], $requests, $index));
+		}
+
+		$errors = [];
+
+		for ($attempt = 1; $attempt <= $attempts && $bodies !== []; $attempt++) {
 			if ($attempt > 1) {
 				usleep(self::RETRY_DELAY);
 			}
 
-			try {
-				$response = $this->client->post($this->quote_url, $body, $headers, $this->timeout);
-			} catch (HttpException $exception) {
-				$error = $exception->getMessage();
-				$this->logAttempt($attempt, $attempts, $error);
+			$this->sent += count($bodies);
 
-				continue;
+			foreach ($this->client->postAll($this->quote_url, $bodies, $this->getHeaders(), $this->timeout) as $index => $answer) {
+				$label = count($requests) > 1 ? ' (' . $index . ')' : '';
+
+				if ($answer instanceof HttpException) {
+					$errors[$index] = $answer->getMessage();
+					$this->logAttempt($attempt, $attempts, $errors[$index] . $label);
+
+					continue;
+				}
+
+				$this->log->debug('Quote response', $this->label(['attempt' => $attempt, 'status' => $answer->getStatusCode(), 'body' => $answer->getBody()], $requests, $index));
+
+				if ($answer->isRefused()) {
+					$results[$index] = new UnavailableException('The Frenet API refused the quote with ' . $this->describe($answer) . ' (not retried)', $answer->getStatusCode());
+					unset($bodies[$index]);
+
+					continue;
+				}
+
+				if (!$answer->isSuccessful()) {
+					$errors[$index] = $this->describe($answer);
+					$this->logAttempt($attempt, $attempts, $errors[$index] . $label);
+
+					continue;
+				}
+
+				try {
+					$result = (new Parser())->parse($answer->getBody());
+				} catch (Exception $exception) {
+					$errors[$index] = $exception->getMessage();
+					$this->logAttempt($attempt, $attempts, $errors[$index] . $label);
+
+					continue;
+				}
+
+				if ($result->getServices() !== []) {
+					$this->writeCache($keys[$index], $answer->getBody());
+				}
+
+				$results[$index] = $result;
+				unset($bodies[$index]);
 			}
-
-			$this->log->debug('Quote response', ['attempt' => $attempt, 'status' => $response->getStatusCode(), 'body' => $response->getBody()]);
-
-			if ($response->isRefused()) {
-				throw new UnavailableException('The Frenet API refused the quote with ' . $this->describe($response) . ' (not retried)', $response->getStatusCode());
-			}
-
-			if (!$response->isSuccessful()) {
-				$error = $this->describe($response);
-				$this->logAttempt($attempt, $attempts, $error);
-
-				continue;
-			}
-
-			try {
-				$result = (new Parser())->parse($response->getBody());
-			} catch (Exception $exception) {
-				$error = $exception->getMessage();
-				$this->logAttempt($attempt, $attempts, $error);
-
-				continue;
-			}
-
-			if ($result->getServices() !== []) {
-				$this->writeCache($key, $response->getBody());
-			}
-
-			return $result;
 		}
 
-		throw new UnavailableException('The Frenet API gave no usable answer after ' . $attempts . ' attempt(s). Last error: ' . $error);
+		foreach (array_keys($bodies) as $index) {
+			$results[$index] = new UnavailableException('The Frenet API gave no usable answer after ' . $attempts . ' attempt(s). Last error: ' . ($errors[$index] ?? ''));
+		}
+
+		foreach ($copies as $index => $owner) {
+			$results[$index] = $results[$owner];
+		}
+
+		$ordered = [];
+
+		foreach (array_keys($requests) as $index) {
+			$ordered[$index] = $results[$index];
+		}
+
+		return $ordered;
+	}
+
+	/**
+	 * Requests sent to the Frenet API so far, retries included and answers from the cache or repeated requests left out.
+	 *
+	 * @return int
+	 */
+	public function getSentCount(): int {
+		return $this->sent;
+	}
+
+	/**
+	 * Adds the key of the request to the log context when several requests are sent together.
+	 *
+	 * @param array<string, mixed>       $context
+	 * @param array<int|string, Request> $requests
+	 * @param int|string                 $index
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function label(array $context, array $requests, int|string $index): array {
+		return count($requests) > 1 ? ['request' => $index] + $context : $context;
 	}
 
 	/**

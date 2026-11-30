@@ -22,26 +22,23 @@ final class FakeClient extends Client {
 	public function __construct(private array $answers) {}
 
 	/**
-	 * Keeps the request and returns the next answer of the queue, throwing it when it is a transport failure.
+	 * Keeps each request and answers it with the next answer of the queue, a transport failure staying as the answer.
 	 *
-	 * @param string                $url
-	 * @param string                $body
-	 * @param array<string, string> $headers
-	 * @param int                   $timeout
+	 * @param string                    $url
+	 * @param array<int|string, string> $bodies
+	 * @param array<string, string>     $headers
+	 * @param int                       $timeout
 	 *
-	 * @throws HttpException
-	 *
-	 * @return Response
+	 * @return array<int|string, HttpException|Response>
 	 */
-	public function post(string $url, string $body, array $headers, int $timeout): Response {
-		$this->sent[] = ['url' => $url, 'body' => $body, 'headers' => $headers, 'timeout' => $timeout];
+	public function postAll(string $url, array $bodies, array $headers, int $timeout): array {
+		$answers = [];
 
-		$answer = array_shift($this->answers) ?? new Response(500, '');
-
-		if ($answer instanceof HttpException) {
-			throw $answer;
+		foreach ($bodies as $key => $body) {
+			$this->sent[] = ['url' => $url, 'body' => $body, 'headers' => $headers, 'timeout' => $timeout];
+			$answers[$key] = array_shift($this->answers) ?? new Response(500, '');
 		}
 
-		return $answer;
+		return $answers;
 	}
 }
