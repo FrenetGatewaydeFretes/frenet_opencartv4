@@ -221,6 +221,23 @@ final class BuilderTest extends TestCase {
 		$this->createBuilder([], null, self::KG, 0)->build(['postcode' => '20040020'], [$this->product([])], [], '');
 	}
 
+	public function testQuotesALineWithAtMostTheMaximumQuantityPerLine(): void {
+		$products = [$this->product(['quantity' => 6000, 'weight' => 6000, 'total' => 60000.0]), $this->product(['quantity' => 2, 'weight' => 2, 'total' => 20.0])];
+
+		$request = $this->createBuilder()->build(['postcode' => '20040020'], $products, [], '')->toArray();
+
+		self::assertSame([5000, 2], array_column($this->items($products), 'Quantity'));
+		self::assertSame(50020.0, $request['ShipmentInvoiceValue']);
+		self::assertSame([3, 2], array_column($this->items($products, $this->createBuilder(['shipping_frenet_max_unit_quantity' => '3'])), 'Quantity'));
+	}
+
+	public function testKeepsTheUnitPriceOfEachLineForThePackages(): void {
+		$request = $this->createBuilder()->build(['postcode' => '20040020'], [$this->product(['quantity' => 4, 'weight' => 4, 'total' => 360.0])], [], '');
+
+		self::assertSame(90.0, $request->getItems()[0]->getValue());
+		self::assertSame(4, $request->getItems()[0]->getQuantity());
+	}
+
 	/**
 	 * Items of a request for the products.
 	 *

@@ -43,6 +43,7 @@ class Builder {
 		$minimum_length = $this->config->getMinimumLength();
 		$minimum_height = $this->config->getMinimumHeight();
 		$minimum_width = $this->config->getMinimumWidth();
+		$max_quantity = $this->config->getMaxUnitQuantity();
 
 		$items = [];
 		$invoice_value = 0.0;
@@ -53,18 +54,21 @@ class Builder {
 			$weight_class_id = $this->getKnownClass($this->weight, 'weight_class_id', ['weight'], $product, $this->config->getStoreWeightClassId(), $this->weight_class_id);
 			$length_class_id = $this->getKnownClass($this->length, 'length_class_id', ['length', 'height', 'width'], $product, $this->config->getStoreLengthClassId(), $this->length_class_id);
 			$weight = $this->toKilograms($this->getNumber($product['weight'] ?? 0) / $quantity, $weight_class_id);
+			$unit_value = $this->getNumber($product['total'] ?? 0) / $quantity;
+			$quoted = min($quantity, $max_quantity);
 
 			$items[] = new Item(
 				$weight > 0 ? $weight : $default_weight,
 				$this->atLeast($this->toCentimetres($this->getNumber($product['length'] ?? 0), $length_class_id), $minimum_length),
 				$this->atLeast($this->toCentimetres($this->getNumber($product['height'] ?? 0), $length_class_id), $minimum_height),
 				$this->atLeast($this->toCentimetres($this->getNumber($product['width'] ?? 0), $length_class_id), $minimum_width),
-				$quantity,
+				$quoted,
 				$details['sku'],
-				$details['category']
+				$details['category'],
+				$unit_value
 			);
 
-			$invoice_value += $this->getNumber($product['total'] ?? 0);
+			$invoice_value += $unit_value * $quoted;
 		}
 
 		if ($items === []) {
