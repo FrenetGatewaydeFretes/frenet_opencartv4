@@ -15,6 +15,7 @@ $_['text_adjusted']               = '%s adjusted to %d (accepts %d to %d).';
 $_['text_adjusted_min']           = '%s only accepts whole numbers from 0: %d used.';
 $_['text_default_used']           = '%s must be greater than zero: %s used.';
 $_['text_geo_zone_missing']       = 'The geo zone chosen for Frenet was deleted, so Frenet shipping is offered to no address. Choose another geo zone and save.';
+$_['text_total_installed']        = 'The fee of carts without shipping was installed in Extensions > Order Totals, as Frenet - virtual products fee.';
 
 // Entry
 $_['entry_token']                 = 'Token';
@@ -35,6 +36,9 @@ $_['entry_timeout']               = 'Time limit (seconds)';
 $_['entry_attempts']              = 'Attempts';
 $_['entry_simulator']             = 'Product page simulator';
 $_['entry_simulator_limit']       = 'Simulator limit per IP';
+$_['entry_virtual_fee']           = 'Virtual products fee';
+$_['entry_virtual_fee_amount']    = 'Fee amount';
+$_['entry_virtual_fee_name']      = 'Fee name';
 $_['entry_debug']                 = 'Debug';
 $_['entry_sort_order']            = 'Sort Order';
 
@@ -55,10 +59,15 @@ $_['help_timeout']                = 'How long each quote attempt waits for Frene
 $_['help_attempts']               = 'How many times the quote is sent when Frenet does not answer or answers with a server error, from 1 to 3. An invalid token and the other refusals of Frenet (4xx errors other than 408 and 429) are never retried.';
 $_['help_simulator']              = 'Shows on the product page a postcode field that estimates the Frenet rates of the product, with the cart prices and delivery times.';
 $_['help_simulator_limit']        = 'How many estimates each IP may ask per minute. Above it, the simulator asks to wait and the block goes to frenet.log. Use 0 for no limit.';
+$_['help_virtual_fee']            = 'Charges a fixed fee, once per order, when the cart has a product that is not shipped (Requires Shipping? No), such as a processing fee. With shipped products, the fee is added to each Frenet rate; with products that are not shipped only, it shows as a line of the order totals.';
+$_['help_virtual_fee_amount']     = 'Amount charged once per order, in the default currency of the store, with the Tax Class of the Frenet shipping.';
+$_['help_virtual_fee_name']       = 'Name shown to the buyer in the cart, at checkout and in the order. When blank, the one of the example is used.';
 $_['help_debug']                  = 'Writes every quote request and response to frenet.log, without the token. Errors are always written.';
 
 // Placeholder
 $_['placeholder_msg_prazo']       = '%s - Average %d day(s)';
+$_['placeholder_virtual_fee_amount'] = '4.90';
+$_['placeholder_virtual_fee_name'] = 'Order processing fee';
 
 // Error
 $_['error_permission']            = 'Warning: You do not have permission to modify Frenet shipping!';
@@ -66,3 +75,4 @@ $_['error_warning']               = 'Warning: the settings were not saved. Fix t
 $_['error_postcode']              = 'The origin postcode must have 8 digits, such as 01310-100.';
 $_['error_token']                 = 'Enter the token generated in the Frenet panel to enable the shipping.';
 $_['error_simulator_limit']       = 'The limit only accepts 0 or positive whole numbers, such as 60.';
+$_['error_virtual_fee_amount']    = 'The fee amount must be greater than zero, such as 4.90.';

@@ -82,6 +82,31 @@ add_products() {
 		INSERT INTO oc_coupon SET name = 'Frenet 10%', code = 'FRENET10', type = 'P', discount = 10, logged = 0, shipping = 0, total = 0, date_start = '2020-01-01', date_end = '2099-12-31', uses_total = 100, uses_customer = 100, status = 1, date_added = NOW()"
 }
 
+add_bank_transfer() {
+	sql "INSERT INTO oc_extension SET extension = 'opencart', type = 'payment', code = 'bank_transfer';
+		INSERT INTO oc_setting (store_id, code, \`key\`, value, serialized) VALUES
+		(0, 'payment_bank_transfer', 'payment_bank_transfer_bank_1', 'E2E bank', 0),
+		(0, 'payment_bank_transfer', 'payment_bank_transfer_order_status_id', '1', 0),
+		(0, 'payment_bank_transfer', 'payment_bank_transfer_geo_zone_id', '0', 0),
+		(0, 'payment_bank_transfer', 'payment_bank_transfer_status', '1', 0),
+		(0, 'payment_bank_transfer', 'payment_bank_transfer_sort_order', '2', 0)"
+}
+
+total_permissions() {
+	sql "SELECT COUNT(*) FROM oc_user_group WHERE JSON_SEARCH(permission, 'one', 'extension/opencartfrenetv4/total/frenet', NULL, '\$.$1') IS NOT NULL"
+}
+
+check_total_install() {
+	[ "$(sql "SELECT CONCAT(extension, ' ', code) FROM oc_extension WHERE type = 'total' AND code = 'frenet'")" = 'opencartfrenetv4 frenet' ] || fail "the Frenet total was not installed once"
+	[ "$(sql "SELECT value FROM oc_setting WHERE \`key\` = 'total_frenet_status'")" = 1 ] || fail "the Frenet total is not enabled"
+	[ "$(sql "SELECT value FROM oc_setting WHERE \`key\` = 'total_frenet_sort_order'")" = "$(sql "SELECT value FROM oc_setting WHERE \`key\` = 'total_shipping_sort_order'")" ] || fail "the Frenet total is not in the position of the shipping total"
+	[ "$(total_permissions access)" = 1 ] && [ "$(total_permissions modify)" = 1 ] || fail "the admin group did not get the permissions of the Frenet total"
+}
+
+last_order() {
+	sql "SELECT MAX(order_id) FROM oc_order WHERE order_status_id > 0"
+}
+
 check_simulator_install() {
 	local separator
 
@@ -329,6 +354,36 @@ else
 	playwright @simulator-variant
 	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = '$TOKEN' WHERE \`key\` = 'shipping_frenet_token'"
 
+	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee turned on in the settings, which install the Frenet total"
+	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = 'virtual-fee' WHERE \`key\` = 'shipping_frenet_token'"
+	add_bank_transfer
+	playwright @virtual-fee-settings
+	check_total_install
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee on a cart with the shirt and the e-book"
+	sql "DELETE FROM oc_cart"
+	playwright @virtual-fee-mixed
+	order=$(last_order)
+	[ "$(sql "SELECT ROUND(value, 2) FROM oc_order_total WHERE order_id = $order AND code = 'shipping'")" = 30.80 ] || fail "the mixed order did not keep the shipping with the fee"
+	[ "$(sql "SELECT COUNT(*) FROM oc_order_total WHERE order_id = $order AND code = 'frenet'")" = 0 ] || fail "the mixed order got the fee as a total too"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee on a cart with the e-book only"
+	sql "DELETE FROM oc_cart"
+	playwright @virtual-fee-virtual
+	order=$(last_order)
+	[ "$(sql "SELECT CONCAT(title, '=', ROUND(value, 2)) FROM oc_order_total WHERE order_id = $order AND code = 'frenet'")" = 'Order processing fee=4.90' ] || fail "the order of the e-book did not keep the fee once"
+	[ "$(sql "SELECT COUNT(*) FROM oc_order_total WHERE order_id = $order AND code = 'shipping'")" = 0 ] || fail "the order of the e-book got a shipping total"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee with a free shipping coupon and with a discount coupon"
+	sql "SET SESSION sql_mode = 'NO_ENGINE_SUBSTITUTION'; DELETE FROM oc_cart;
+		INSERT INTO oc_coupon SET name = 'Frete gratis', code = 'FRETEGRATIS', type = 'F', discount = 0, logged = 0, shipping = 1, total = 0, date_start = '2020-01-01', date_end = '2099-12-31', uses_total = 100, uses_customer = 100, status = 1, date_added = NOW()"
+	playwright @virtual-fee-coupon
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: virtual products fee turned off"
+	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = '0' WHERE \`key\` = 'shipping_frenet_virtual_fee'"
+	playwright @virtual-fee-off
+	sql "DELETE FROM oc_cart; UPDATE oc_setting SET value = '$TOKEN' WHERE \`key\` = 'shipping_frenet_token'"
+
 	echo "Running Playwright $PLAYWRIGHT_VERSION: settings saved with a postcode of 4 digits and Frenet enabled without a token"
 	sql "DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_token'; DELETE FROM oc_cart"
 	E2E_SCENARIO=invalid playwright @settings
@@ -368,6 +423,9 @@ if [ "$MODE" = install ]; then
 	playwright @uninstall
 	[ "$(sql "SELECT COUNT(*) FROM oc_event WHERE code = 'frenet_simulator'")" = 0 ] || fail "the uninstall kept the simulator event"
 	[ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'opencart' AND TABLE_NAME = 'oc_frenet_simulator_limit'")" = 0 ] || fail "the uninstall kept the table of the simulator limit"
+	[ "$(sql "SELECT COUNT(*) FROM oc_extension WHERE type = 'total' AND code = 'frenet'")" = 0 ] || fail "the uninstall kept the Frenet total"
+	[ "$(sql "SELECT COUNT(*) FROM oc_setting WHERE code = 'total_frenet'")" = 0 ] || fail "the uninstall kept the settings of the Frenet total"
+	[ "$(total_permissions access)" = 0 ] && [ "$(total_permissions modify)" = 0 ] || fail "the uninstall kept the permissions of the Frenet total"
 fi
 
 echo "OK: OpenCart $OC_VERSION (PHP $PHP_VERSION) $MODE: Frenet quoted over HTTPS and order 1 placed with $(grep -o 'frenet\.[0-9A-Z]*' <<< "$order" | head -1)"

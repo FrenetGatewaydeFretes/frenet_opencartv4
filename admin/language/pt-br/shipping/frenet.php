@@ -15,6 +15,7 @@ $_['text_adjusted']               = '%s ajustado para %d (aceita de %d a %d).';
 $_['text_adjusted_min']           = '%s aceita só números inteiros a partir de 0: usado %d.';
 $_['text_default_used']           = '%s precisa ser maior que zero: usado %s.';
 $_['text_geo_zone_missing']       = 'A região geográfica escolhida para a Frenet foi excluída, e o frete Frenet não aparece para nenhum endereço. Escolha outra região e salve.';
+$_['text_total_installed']        = 'A taxa dos carrinhos sem envio foi instalada em Extensões → Totais do pedido, como Frenet - taxa de produtos virtuais.';
 
 // Entry
 $_['entry_token']                 = 'Token';
@@ -35,6 +36,9 @@ $_['entry_timeout']               = 'Tempo limite (segundos)';
 $_['entry_attempts']              = 'Tentativas';
 $_['entry_simulator']             = 'Simulador na página do produto';
 $_['entry_simulator_limit']       = 'Limite de simulações por IP';
+$_['entry_virtual_fee']           = 'Taxa de produtos virtuais';
+$_['entry_virtual_fee_amount']    = 'Valor da taxa';
+$_['entry_virtual_fee_name']      = 'Nome da taxa';
 $_['entry_debug']                 = 'Debug';
 $_['entry_sort_order']            = 'Posição';
 
@@ -55,10 +59,15 @@ $_['help_timeout']                = 'Quanto cada tentativa de cotação espera a
 $_['help_attempts']               = 'Quantas vezes a cotação é enviada quando a Frenet não responde ou responde com erro do servidor, de 1 a 3. Token inválido e as outras recusas da Frenet (erros 4xx, exceto 408 e 429) nunca são repetidos.';
 $_['help_simulator']              = 'Mostra na página do produto um campo de CEP que calcula os fretes Frenet do produto, com os preços e prazos do carrinho.';
 $_['help_simulator_limit']        = 'Quantas simulações cada IP pode fazer por minuto. Acima disso, o simulador pede para aguardar e o bloqueio vai para o frenet.log. Use 0 para não limitar.';
+$_['help_virtual_fee']            = 'Cobra uma taxa fixa, uma vez por pedido, quando o carrinho tem um produto cadastrado sem frete, como e-book ou serviço. Com produtos com envio, a taxa é somada a cada frete Frenet; só com produtos sem envio, ela aparece numa linha dos totais do pedido.';
+$_['help_virtual_fee_amount']     = 'Valor cobrado uma vez por pedido, na moeda padrão da loja, com o Grupo de impostos do frete Frenet.';
+$_['help_virtual_fee_name']       = 'Nome mostrado ao comprador no carrinho, no checkout e no pedido. Em branco, usa o do exemplo.';
 $_['help_debug']                  = 'Grava em frenet.log cada requisição e resposta da cotação, sem o token. Os erros são gravados sempre.';
 
 // Placeholder
 $_['placeholder_msg_prazo']       = '%s - Em média %d dia(s)';
+$_['placeholder_virtual_fee_amount'] = '4,90';
+$_['placeholder_virtual_fee_name'] = 'Taxa de processamento do pedido';
 
 // Error
 $_['error_permission']            = 'Atenção: você não tem permissão para modificar o frete Frenet!';
@@ -66,3 +75,4 @@ $_['error_warning']               = 'Atenção: a configuração não foi salva.
 $_['error_postcode']              = 'O CEP de origem precisa ter 8 dígitos, como 01310-100.';
 $_['error_token']                 = 'Informe o token gerado no painel Frenet para habilitar o frete.';
 $_['error_simulator_limit']       = 'O limite aceita só 0 ou números inteiros positivos, como 60.';
+$_['error_virtual_fee_amount']    = 'O valor da taxa precisa ser maior que zero, como 4,90.';

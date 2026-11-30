@@ -6,6 +6,8 @@
     <file>admin/controller/shipping/frenet.php</file>
     <file>catalog/controller/shipping/frenet.php</file>
     <file>catalog/model/shipping/frenet.php</file>
+    <file>admin/controller/total/frenet.php</file>
+    <file>catalog/model/total/frenet.php</file>
     <arg name="extensions" value="php"/>
     <arg name="colors"/>
     <arg value="sp"/>

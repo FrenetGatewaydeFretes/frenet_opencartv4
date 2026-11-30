@@ -4,6 +4,7 @@ namespace Opencart\Admin\Controller\Extension\Opencartfrenetv4\Shipping;
 use Frenet\Config as FrenetConfig;
 use Frenet\Log as FrenetLog;
 use Frenet\Module;
+use Frenet\Permission;
 use Frenet\Platform;
 use Frenet\Postcode;
 use Frenet\Simulator\RateLimit;
@@ -42,6 +43,21 @@ class Frenet extends Controller {
 	private const EVENT_DESCRIPTION = 'Frenet shipping simulator on the product page';
 
 	/**
+	 * @var string
+	 */
+	private const EXTENSION = 'opencartfrenetv4';
+
+	/**
+	 * @var string
+	 */
+	private const TOTAL_CODE = 'frenet';
+
+	/**
+	 * @var string
+	 */
+	private const TOTAL_ROUTE = 'extension/opencartfrenetv4/total/frenet';
+
+	/**
 	 * @var array<int, string>
 	 */
 	private const LEGACY_SETTINGS = [
@@ -69,6 +85,9 @@ class Frenet extends Controller {
 		'shipping_frenet_attempts',
 		'shipping_frenet_simulator',
 		'shipping_frenet_simulator_limit',
+		'shipping_frenet_virtual_fee',
+		'shipping_frenet_virtual_fee_amount',
+		'shipping_frenet_virtual_fee_name',
 		'shipping_frenet_debug',
 		'shipping_frenet_tax_class_id',
 		'shipping_frenet_geo_zone_id',
@@ -131,6 +150,9 @@ class Frenet extends Controller {
 		$data['shipping_frenet_attempts'] = $config->getAttempts();
 		$data['shipping_frenet_simulator'] = $config->isSimulatorEnabled();
 		$data['shipping_frenet_simulator_limit'] = $config->getSimulatorLimit();
+		$data['shipping_frenet_virtual_fee'] = (bool)$this->config->get('shipping_frenet_virtual_fee');
+		$data['shipping_frenet_virtual_fee_amount'] = $this->formatAmount(FrenetConfig::parsePositive($this->config->get('shipping_frenet_virtual_fee_amount')));
+		$data['shipping_frenet_virtual_fee_name'] = html_entity_decode($config->getVirtualFeeName(), ENT_COMPAT, 'UTF-8');
 		$data['shipping_frenet_debug'] = $config->isDebug();
 		$data['shipping_frenet_tax_class_id'] = $config->getTaxClassId();
 		$data['shipping_frenet_geo_zone_id'] = $config->getGeoZoneId();
@@ -196,6 +218,12 @@ class Frenet extends Controller {
 				$json['error']['simulator_limit'] = $this->language->get('error_simulator_limit');
 			}
 
+			$virtual_fee_amount = trim((string)($post['shipping_frenet_virtual_fee_amount'] ?? ''));
+
+			if ((!empty($post['shipping_frenet_virtual_fee']) || $virtual_fee_amount !== '') && FrenetConfig::parsePositive($virtual_fee_amount) === null) {
+				$json['error']['virtual_fee_amount'] = $this->language->get('error_virtual_fee_amount');
+			}
+
 			if ($json) {
 				$json['error']['warning'] = $this->language->get('error_warning');
 			}
@@ -212,10 +240,20 @@ class Frenet extends Controller {
 
 			[$values, $adjusted] = $this->adjust($values);
 
+			$virtual_fee = FrenetConfig::parsePositive($values['shipping_frenet_virtual_fee_amount']);
+
+			$values['shipping_frenet_virtual_fee'] = $values['shipping_frenet_virtual_fee'] === '1' ? '1' : '0';
+			$values['shipping_frenet_virtual_fee_amount'] = $virtual_fee !== null ? $this->formatNumber($virtual_fee) : '';
+
 			$this->model_setting_setting->editSetting('shipping_frenet', $values);
+
+			if ($values['shipping_frenet_virtual_fee'] === '1' && $this->installTotal()) {
+				$adjusted[] = $this->language->get('text_total_installed');
+			}
 
 			$json['success'] = implode(' ', array_merge([$this->language->get('text_success')], $adjusted));
 			$json['shipping_frenet_token'] = '';
+			$json['shipping_frenet_virtual_fee_amount'] = $this->formatAmount($virtual_fee);
 
 			foreach (array_merge(['shipping_frenet_postcode', 'shipping_frenet_additional_days', 'shipping_frenet_simulator_limit'], array_keys($this->getRanges()), array_keys($this->getMinimums())) as $field) {
 				$json[$field] = $values[$field];
@@ -238,7 +276,7 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Removes the simulator event and the table of its limit, when Frenet is uninstalled.
+	 * Removes the simulator event, the table of its limit and the Frenet order total, when Frenet is uninstalled.
 	 *
 	 * @return void
 	 */
@@ -248,6 +286,12 @@ class Frenet extends Controller {
 		$this->load->model('setting/event');
 
 		$this->model_setting_event->deleteEventByCode(self::EVENT_CODE);
+
+		$this->load->model('setting/extension');
+
+		$this->model_setting_extension->uninstall('total', self::TOTAL_CODE);
+
+		(new Permission($this->db, DB_PREFIX))->remove(self::TOTAL_ROUTE);
 
 		try {
 			RateLimit::dropTable($this->db, DB_PREFIX);
@@ -358,6 +402,48 @@ class Frenet extends Controller {
 			'shipping_frenet_minimum_length' => ['entry_minimum_length', FrenetConfig::DEFAULT_LENGTH],
 			'shipping_frenet_default_weight' => ['entry_default_weight', FrenetConfig::DEFAULT_WEIGHT]
 		];
+	}
+
+	/**
+	 * Installs the Frenet order total as the core does, unless it is installed, for the fee of carts without shipping.
+	 *
+	 * @return bool
+	 */
+	private function installTotal(): bool {
+		$this->load->model('setting/extension');
+
+		if ($this->model_setting_extension->getExtensionByCode('total', self::TOTAL_CODE)) {
+			return false;
+		}
+
+		$this->model_setting_extension->install('total', self::EXTENSION, self::TOTAL_CODE);
+
+		$this->load->model('user/user_group');
+
+		$this->model_user_user_group->addPermission($this->user->getGroupId(), 'access', self::TOTAL_ROUTE);
+		$this->model_user_user_group->addPermission($this->user->getGroupId(), 'modify', self::TOTAL_ROUTE);
+
+		$this->load->controller((new Platform(VERSION))->getRoute(self::TOTAL_ROUTE, 'install'));
+
+		return true;
+	}
+
+	/**
+	 * Money for the admin form with two decimals and the decimal point of the admin language, such as 4,90, or empty.
+	 *
+	 * @param float|null $value
+	 *
+	 * @return string
+	 */
+	private function formatAmount(?float $value): string {
+		if ($value === null) {
+			return '';
+		}
+
+		$decimal_point = $this->language->get('decimal_point');
+		$decimals = strlen(substr((string)strrchr($this->formatNumber($value), '.'), 1));
+
+		return number_format($value, max(2, $decimals), in_array($decimal_point, [',', '.'], true) ? $decimal_point : '.', '');
 	}
 
 	/**

@@ -143,6 +143,9 @@ const checkSettings = async (page, token, migrated, testInfo) => {
 	await expect(page.locator('#input-default-weight')).toHaveValue('1');
 	await expect(page.locator('#input-simulator')).toHaveValue('1');
 	await expect(page.locator('#input-simulator-limit')).toHaveValue('60');
+	await expect(page.locator('#input-virtual-fee')).toHaveValue('0');
+	await expect(page.locator('#input-virtual-fee-amount')).toHaveValue('');
+	await expect(page.locator('#input-virtual-fee-name')).toHaveValue('');
 	await page.screenshot({ path: testInfo.outputPath('settings.png'), fullPage: true });
 };
 
@@ -258,7 +261,7 @@ const checkout = async (page, services, testInfo) => {
 	return name;
 };
 
-const chooseInSelect = async (page, services, testInfo) => {
+const chooseInSelect = async (page, services, testInfo, shot = 'checkout-shipping') => {
 	const options = page.locator('#input-shipping-method option[value^="frenet."]');
 
 	await expect(options).toHaveCount(services, { timeout: 60000 });
@@ -266,7 +269,7 @@ const chooseInSelect = async (page, services, testInfo) => {
 	const option = options.first();
 	const name = (await option.innerText()).replace(/\s+-\s+[^-]*$/, '').trim();
 
-	await page.screenshot({ path: testInfo.outputPath('checkout-shipping.png'), fullPage: true });
+	await page.screenshot({ path: testInfo.outputPath(`${shot}.png`), fullPage: true });
 
 	const payment_methods = page.waitForResponse(route('checkout/payment_method', 'getMethods'));
 
@@ -276,7 +279,7 @@ const chooseInSelect = async (page, services, testInfo) => {
 	return name;
 };
 
-const chooseInModal = async (page, services, testInfo) => {
+const chooseInModal = async (page, services, testInfo, shot = 'checkout-shipping') => {
 	await page.locator('#button-shipping-methods').click();
 
 	const radios = page.locator('#modal-shipping input[name=shipping_method][value^="frenet."]');
@@ -287,23 +290,27 @@ const chooseInModal = async (page, services, testInfo) => {
 	const name = (await page.locator(`label[for="${await radio.getAttribute('id')}"]`).innerText()).replace(/\s+-\s+[^-]*$/, '').trim();
 
 	await radio.check();
-	await page.screenshot({ path: testInfo.outputPath('checkout-shipping.png'), fullPage: true });
+	await page.screenshot({ path: testInfo.outputPath(`${shot}.png`), fullPage: true });
 	await page.locator('#button-shipping-method').click();
 	await expect(page.locator('#input-shipping-code')).toHaveValue(await radio.getAttribute('value'));
 
 	return name;
 };
 
-const choosePayment = async (page) => {
+const choosePayment = async (page, code = 'cod') => {
 	if (await page.locator('#button-payment-methods').count()) {
 		await page.locator('#button-payment-methods').click();
-		await page.locator('#modal-payment input[name=payment_method][value^="cod"]').check();
+		await page.locator(`#modal-payment input[name=payment_method][value^="${code}"]`).check();
 		await page.locator('#button-payment-method').click();
-		await expect(page.locator('#input-payment-code')).toHaveValue(/^cod/);
+		await expect(page.locator('#input-payment-code')).toHaveValue(new RegExp(`^${code}`));
 	} else {
+		const option = page.locator(`#input-payment-method option[value^="${code}"]`);
+
+		await expect(option).toHaveCount(1, { timeout: 60000 });
+
 		const saved = page.waitForResponse(route('checkout/payment_method', 'save'));
 
-		await page.locator('#input-payment-method').selectOption('cod');
+		await page.locator('#input-payment-method').selectOption(await option.getAttribute('value'));
 		await saved;
 	}
 
@@ -790,6 +797,195 @@ test('@simulator-variant quotes a variant as the cart button adds it to the cart
 
 	expect(bodies).toHaveLength(2);
 	expect(new Set(bodies).size).toBe(1);
+	expect(errors).toEqual([]);
+});
+
+const VIRTUAL_FEE = { name: 'Order processing fee', amount: '$4.90', suffix: ' + Order processing fee ($4.90)' };
+const VIRTUAL_FEE_EBOOK = 1002;
+const VIRTUAL_FEE_SHIRT = 1001;
+
+const CORE_ORDER_MAIL_WARNING = 'catalog/controller/mail/order.php';
+
+const placeOrder = async (page) => {
+	const confirmed = page.waitForResponse((response) => /\/payment\/[a-z_]+[.|]confirm/.test(response.url()));
+
+	await page.locator('#button-confirm').click();
+
+	const body = await (await confirmed).text().catch(() => '');
+
+	if (body.includes(CORE_ORDER_MAIL_WARNING) && body.includes('"redirect"')) {
+		await page.goto('index.php?route=checkout/success');
+	}
+
+	await expect(page).toHaveURL(/checkout\/success/, { timeout: 60000 });
+};
+
+const cartTotals = async (page) => {
+	await page.goto('index.php?route=checkout/cart');
+	await page.waitForLoadState('networkidle');
+
+	return page.locator('#content').innerText();
+};
+
+test('@virtual-fee-settings turns the virtual products fee on only with an amount and installs the Frenet total', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const token = await login(page);
+
+	await test.step('The fee turned on without an amount is refused on the amount field', async () => {
+		await openSettings(page, token);
+		await page.locator('#input-virtual-fee').selectOption('1');
+		await page.locator('#input-virtual-fee-amount').fill('');
+
+		const json = await saveSettings(page);
+
+		expect(json.error.virtual_fee_amount).toBe('The fee amount must be greater than zero, such as 4.90.');
+		await expect(page.locator('#input-virtual-fee-amount')).toHaveClass(/is-invalid/);
+		await expect(page.locator('#error-virtual-fee-amount')).toHaveText('The fee amount must be greater than zero, such as 4.90.');
+		await page.screenshot({ path: testInfo.outputPath('virtual-fee-invalid.png'), fullPage: true });
+	});
+
+	await test.step('The fee of 4,90 is saved, shown as 4.90, and the Frenet total is installed once', async () => {
+		await openSettings(page, token);
+		await page.locator('#input-virtual-fee').selectOption('1');
+		await page.locator('#input-virtual-fee-amount').fill('4,90');
+
+		const json = await saveSettings(page);
+
+		expect(json.success).toContain('Frenet - virtual products fee');
+		await expect(page.locator('#input-virtual-fee-amount')).toHaveValue('4.90');
+		await page.screenshot({ path: testInfo.outputPath('virtual-fee-settings.png'), fullPage: true });
+
+		const again = await saveSettings(page);
+
+		expect(again.success).not.toContain('Frenet - virtual products fee');
+		await openSettings(page, token);
+		await expect(page.locator('#input-virtual-fee')).toHaveValue('1');
+		await expect(page.locator('#input-virtual-fee-amount')).toHaveValue('4.90');
+		await expect(page.locator('#input-virtual-fee-amount')).toHaveAttribute('placeholder', '4.90');
+		await expect(page.locator('#input-virtual-fee-name')).toHaveAttribute('placeholder', VIRTUAL_FEE.name);
+	});
+
+	await test.step('Extensions > Order Totals lists the Frenet total, which links to the Frenet settings', async () => {
+		await page.goto(`admin/index.php?route=marketplace/extension&type=total&user_token=${token}`);
+
+		const row = page.locator('#extension tr', { hasText: 'Frenet - virtual products fee' });
+
+		await expect(row).toHaveCount(1);
+		await row.locator('a.btn-primary').click();
+		await expect(page.locator('#frenet-total-settings a')).toHaveAttribute('href', /route=extension(\/|%2F)opencartfrenetv4(\/|%2F)shipping(\/|%2F)frenet/);
+		await page.screenshot({ path: testInfo.outputPath('virtual-fee-total.png'), fullPage: true });
+	});
+
+	expect(errors).toEqual([]);
+});
+
+test('@virtual-fee-mixed adds the fee once to each Frenet rate of a cart with a product that is not shipped', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+	await startCheckout(page, [[VIRTUAL_FEE_SHIRT, 1], [VIRTUAL_FEE_EBOOK, 1]]);
+
+	const block = await showShippingMethods(page);
+
+	await expect(block.frenet).toHaveCount(2, { timeout: 60000 });
+
+	const rates = (await block.frenet.allInnerTexts()).map((text) => text.trim());
+
+	expect(rates[0]).toMatch(/^PAC - 7 dia\(s\) \+ Order processing fee \(\$4\.90\)( - |\s+)\$30\.80$/);
+	expect(rates[1]).toMatch(/^SEDEX - 3 dia\(s\) \+ Order processing fee \(\$4\.90\)( - |\s+)\$47\.40$/);
+
+	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
+
+	if (modal) await page.locator('#modal-shipping .btn-close').click();
+
+	const name = modal ? await chooseInModal(page, 2, testInfo, 'virtual-fee-mixed') : await chooseInSelect(page, 2, testInfo, 'virtual-fee-mixed');
+
+	await choosePayment(page);
+	await expect(page.locator('#checkout-confirm')).toContainText(name);
+	await expect(page.locator('#checkout-confirm')).toContainText('$30.80');
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-mixed-confirm.png'), fullPage: true });
+	await placeOrder(page);
+	expect(errors).toEqual([]);
+});
+
+test('@virtual-fee-virtual charges the fee once in the totals of a cart without shipped products', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+	await loginCustomer(page);
+
+	const added = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_EBOOK), quantity: '1' } });
+
+	expect(added.ok()).toBeTruthy();
+
+	const totals = await cartTotals(page);
+
+	expect(totals.split(VIRTUAL_FEE.name)).toHaveLength(2);
+	expect(totals).toMatch(/Order processing fee\s+\$4\.90/);
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-cart.png'), fullPage: true });
+
+	await page.goto('index.php?route=checkout/checkout');
+	await expect(page.locator('#input-shipping-address')).toHaveCount(0);
+
+	const address = page.locator('#input-payment-address');
+
+	if ((await address.count()) && (await address.inputValue()) === '') {
+		const saved = page.waitForResponse(route('checkout/payment_address', 'address'));
+
+		await address.selectOption({ index: 1 });
+		await saved;
+	}
+
+	await choosePayment(page, 'bank_transfer');
+	await expect(page.locator('#checkout-confirm')).toContainText(/Order processing fee\s+\$4\.90/);
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-virtual.png'), fullPage: true });
+	await placeOrder(page);
+	expect(errors).toEqual([]);
+});
+
+test('@virtual-fee-coupon waives the fee with a free shipping coupon and keeps it with a discount coupon', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+	await loginCustomer(page);
+
+	const added = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_EBOOK), quantity: '1' } });
+
+	expect(added.ok()).toBeTruthy();
+
+	await applyCoupon(page, 'FRETEGRATIS');
+	expect(await cartTotals(page)).not.toContain(VIRTUAL_FEE.name);
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-free.png'), fullPage: true });
+
+	await applyCoupon(page, 'FRENET10');
+	expect(await cartTotals(page)).toMatch(/Order processing fee\s+\$4\.90/);
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-discount.png'), fullPage: true });
+	expect(errors).toEqual([]);
+});
+
+test('@virtual-fee-off charges no fee once it is turned off', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+	await loginCustomer(page);
+
+	const added = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_EBOOK), quantity: '1' } });
+
+	expect(added.ok()).toBeTruthy();
+	expect(await cartTotals(page)).not.toContain(VIRTUAL_FEE.name);
+
+	const shirt = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_SHIRT), quantity: '1' } });
+
+	expect(shirt.ok()).toBeTruthy();
+	await openCheckout(page);
+
+	const block = await showShippingMethods(page);
+
+	await expect(block.frenet).toHaveCount(2, { timeout: 60000 });
+
+	for (const text of await block.frenet.allInnerTexts()) expect(text).not.toContain(VIRTUAL_FEE.name);
+
+	await page.screenshot({ path: testInfo.outputPath('virtual-fee-off.png'), fullPage: true });
 	expect(errors).toEqual([]);
 });
 

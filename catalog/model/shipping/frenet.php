@@ -14,6 +14,7 @@ use Frenet\Quote\Catalog;
 use Frenet\Quote\Service;
 use Frenet\Quote\UnavailableException;
 use Frenet\UnitClass;
+use Frenet\VirtualFee;
 use Opencart\System\Engine\Model;
 use Opencart\System\Library\Log as CoreLog;
 use Throwable;
@@ -172,7 +173,9 @@ class Frenet extends Model {
 
 		$template = $config->isDeliveryTimeShown() ? ($config->getDeliveryTimeMessage() ?: $this->language->get('text_delivery_time')) : '';
 
-		return $this->getMethod($config, $this->getOptions($result->getServices(), $template, $config->getAdditionalDays(), $config->getTaxClassId()), false);
+		$fee = (new VirtualFee($config))->getAmount($products);
+
+		return $this->getMethod($config, $this->getOptions($result->getServices(), $template, $config, $fee), false);
 	}
 
 	/**
@@ -235,32 +238,62 @@ class Frenet extends Model {
 	}
 
 	/**
-	 * One checkout option per service, named in both the title key read up to 4.0.1.1 and the name key read from 4.0.2.0.
+	 * One option per service with the virtual products fee added, named in the title key up to 4.0.1.1 and name from 4.0.2.0.
 	 *
 	 * @param array<int, Service> $services
 	 * @param string              $template
-	 * @param int                 $additional_days
-	 * @param int                 $tax_class_id
+	 * @param FrenetConfig        $config
+	 * @param float               $fee
 	 *
 	 * @return array<string, array<string, mixed>>
 	 */
-	private function getOptions(array $services, string $template, int $additional_days, int $tax_class_id): array {
+	private function getOptions(array $services, string $template, FrenetConfig $config, float $fee): array {
+		$tax_class_id = $config->getTaxClassId();
+		$suffix = $fee > 0 ? $this->getFeeSuffix(new VirtualFee($config), $fee, $tax_class_id) : '';
 		$options = [];
 
 		foreach ($services as $service) {
-			$name = $service->getTitle($template, $additional_days);
+			$name = $service->getTitle($template, $config->getAdditionalDays()) . $suffix;
+			$cost = $service->getPrice() + $fee;
 
 			$options[$service->getCode()] = [
 				'code'         => 'frenet.' . $service->getCode(),
 				'title'        => $name,
 				'name'         => $name,
-				'cost'         => $service->getPrice(),
+				'cost'         => $cost,
 				'tax_class_id' => $tax_class_id,
-				'text'         => $this->currency->format($this->tax->calculate($service->getPrice(), $tax_class_id, (bool)$this->config->get('config_tax')), $this->session->data['currency'])
+				'text'         => $this->formatPrice($cost, $tax_class_id)
 			];
 		}
 
 		return $options;
+	}
+
+	/**
+	 * Text added to the name of each service when the fee is charged, such as " + Taxa de processamento do pedido (R$4,90)".
+	 *
+	 * @param VirtualFee $virtual_fee
+	 * @param float      $fee
+	 * @param int        $tax_class_id
+	 *
+	 * @return string
+	 */
+	private function getFeeSuffix(VirtualFee $virtual_fee, float $fee, int $tax_class_id): string {
+		$this->load->language('extension/opencartfrenetv4/total/frenet');
+
+		return sprintf($this->language->get('text_frenet_virtual_fee_rate'), $virtual_fee->getName($this->language->get('text_frenet_virtual_fee')), $this->formatPrice($fee, $tax_class_id));
+	}
+
+	/**
+	 * Amount with the tax of the class when the store shows prices with tax, in the currency of the session.
+	 *
+	 * @param float $amount
+	 * @param int   $tax_class_id
+	 *
+	 * @return string
+	 */
+	private function formatPrice(float $amount, int $tax_class_id): string {
+		return $this->currency->format($this->tax->calculate($amount, $tax_class_id, (bool)$this->config->get('config_tax')), $this->session->data['currency']);
 	}
 
 	/**
