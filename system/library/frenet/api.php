@@ -66,6 +66,7 @@ class Api {
 		$owners = [];
 		$copies = [];
 		$attempts = max(1, $this->attempts);
+		$headers = $this->getHeaders();
 
 		foreach ($requests as $index => $request) {
 			$payload = $request->toArray();
@@ -96,7 +97,7 @@ class Api {
 			}
 
 			$bodies[$index] = $body;
-			$this->log->debug('Quote request', $this->label(['url' => $this->quote_url, 'headers' => $this->getHeaders(), 'body' => $payload], $requests, $index));
+			$this->log->debug('Quote request', $this->label(['url' => $this->quote_url, 'headers' => $headers, 'body' => $payload], $requests, $index));
 		}
 
 		$errors = [];
@@ -108,7 +109,7 @@ class Api {
 
 			$this->sent += count($bodies);
 
-			foreach ($this->client->postAll($this->quote_url, $bodies, $this->getHeaders(), $this->timeout) as $index => $answer) {
+			foreach ($this->client->postAll($this->quote_url, $bodies, $headers, $this->timeout) as $index => $answer) {
 				$label = count($requests) > 1 ? ' (' . $index . ')' : '';
 
 				if ($answer instanceof HttpException) {
