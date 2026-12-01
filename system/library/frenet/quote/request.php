@@ -22,6 +22,30 @@ class Request {
 	public function __construct(private string $seller_postcode, private string $recipient_postcode, private string $recipient_country, private float $invoice_value, private string $coupon, private array $items, private string $platform_version) {}
 
 	/**
+	 * Lines of the request.
+	 *
+	 * @return array<int, Item>
+	 */
+	public function getItems(): array {
+		return $this->items;
+	}
+
+	/**
+	 * Same quote for one package: only its items, declaring the selling price of those items.
+	 *
+	 * @param array<int, Item> $items
+	 *
+	 * @return self
+	 */
+	public function withItems(array $items): self {
+		$request = clone $this;
+		$request->items = $items;
+		$request->invoice_value = round(array_sum(array_map(static fn (Item $item): float => $item->getValue() * $item->getQuantity(), $items)), 2);
+
+		return $request;
+	}
+
+	/**
 	 * Request in the JSON format of the Frenet API.
 	 *
 	 * @return array<string, mixed>

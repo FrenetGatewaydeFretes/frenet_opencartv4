@@ -25,4 +25,19 @@ final class ServiceTest extends TestCase {
 	public function testEscapesTheServiceName(): void {
 		self::assertSame('&lt;b&gt;SEDEX&lt;/b&gt; - 3', (new Service('03220', '<b>SEDEX</b>', 42.5, 3))->getTitle('%s - %d', 0));
 	}
+
+	public function testAddsTheMessageOfTheFrenetApiInParentheses(): void {
+		$service = new Service('03298', 'PAC', 25.9, 7, 'Correios', 'Área de risco');
+
+		self::assertSame('PAC - Em média 7 dia(s) (Área de risco)', $service->getTitle('%s - Em média %d dia(s)', 0));
+		self::assertSame('PAC (Área de risco)', $service->getTitle('', 0));
+		self::assertSame('Área de risco', $service->getMessage());
+		self::assertSame('Correios', $service->getCarrier());
+	}
+
+	public function testEscapesTheNameAndTheMessageOfTheFrenetApiForTheHtmlOfTheTitle(): void {
+		$service = new Service('JET', 'J&T Standard', 25.9, 2, 'J&T', 'Prazo <b>estendido</b> "x"');
+
+		self::assertSame('J&amp;T Standard - 2 dias (Prazo &lt;b&gt;estendido&lt;/b&gt; &quot;x&quot;)', $service->getTitle('%s - %d dias', 0));
+	}
 }

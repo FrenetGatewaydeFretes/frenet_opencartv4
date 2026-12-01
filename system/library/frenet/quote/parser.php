@@ -58,7 +58,14 @@ class Parser {
 				continue;
 			}
 
-			$services[] = new Service($code, $this->getText($entry['ServiceDescription'] ?? null), (float)str_replace(',', '.', $price), (int)$this->getText($entry['DeliveryTime'] ?? null));
+			$services[] = new Service(
+				$code,
+				$this->getText($entry['ServiceDescription'] ?? null),
+				(float)str_replace(',', '.', $price),
+				(int)$this->getText($entry['DeliveryTime'] ?? null),
+				$this->getText($entry['Carrier'] ?? null),
+				$this->getText($entry['Msg'] ?? null)
+			);
 		}
 
 		return new Result($services, $errors, $message);

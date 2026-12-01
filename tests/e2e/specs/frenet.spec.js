@@ -146,6 +146,9 @@ const checkSettings = async (page, token, migrated, testInfo) => {
 	await expect(page.locator('#input-virtual-fee')).toHaveValue('0');
 	await expect(page.locator('#input-virtual-fee-amount')).toHaveValue('');
 	await expect(page.locator('#input-virtual-fee-name')).toHaveValue('');
+	await expect(page.locator('#input-package-split')).toHaveValue('0');
+	await expect(page.locator('#input-package-max-weight')).toHaveValue('30');
+	await expect(page.locator('#input-max-unit-quantity')).toHaveValue('5000');
 	await page.screenshot({ path: testInfo.outputPath('settings.png'), fullPage: true });
 };
 
@@ -986,6 +989,276 @@ test('@virtual-fee-off charges no fee once it is turned off', async ({ page }, t
 	for (const text of await block.frenet.allInnerTexts()) expect(text).not.toContain(VIRTUAL_FEE.name);
 
 	await page.screenshot({ path: testInfo.outputPath('virtual-fee-off.png'), fullPage: true });
+	expect(errors).toEqual([]);
+});
+
+const PACKAGES_NOTEBOOK = 1008;
+const PACKAGES_SACK = 1009;
+const PACKAGES_FRIDGE = 1010;
+
+const rate = (title, price) => new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: -)? ${price.replace(/[$.]/g, '\\$&')}$`);
+
+const frenetRates = async (page, products, count, testInfo, shot) => {
+	await startCheckout(page, products);
+
+	const block = await showShippingMethods(page);
+
+	await expect(block.frenet).toHaveCount(count, { timeout: 60000 });
+	await page.screenshot({ path: testInfo.outputPath(`${shot}.png`), fullPage: true });
+
+	return (await block.frenet.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim());
+};
+
+const expectRates = (rates, expected) => {
+	expect(rates).toHaveLength(expected.length);
+	expected.forEach(([title, price], index) => expect(rates[index]).toMatch(rate(title, price)));
+};
+
+const sentSince = (count, token) => readRequests().slice(count).filter((request) => request.headers.token === token).map((request) => request.body);
+
+const weights = (bodies) => bodies.map((body) => Math.round(body.ShippingItemArray.reduce((total, line) => total + line.Weight * line.Quantity, 0) * 1000) / 1000);
+
+const heaviestFirst = (values) => [...values].sort((first, second) => second - first);
+
+test('@packages-off quotes a cart over 30 kg whole while the package split is off', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const sent = readRequests().length;
+
+	await login(page);
+
+	const rates = await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 1, testInfo, 'packages-off');
+
+	expectRates(rates, [['Jadlog - 4 dia(s)', '$95.00']]);
+	expect(weights(sentSince(sent, 'packages'))).toEqual([45]);
+	expect(errors).toEqual([]);
+});
+
+test('@packages-settings turns the package split on and keeps its numbers valid', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const token = await login(page);
+
+	await test.step('A weight of zero goes back to 30 kg with a message and a blank quantity to 5000', async () => {
+		await openSettings(page, token);
+		await page.locator('#input-package-split').selectOption('1');
+		await page.locator('#input-package-max-weight').fill('0');
+		await page.locator('#input-max-unit-quantity').fill('');
+
+		const json = await saveSettings(page);
+
+		expect(json.success).toContain('Maximum package weight (kg) must be greater than zero: 30 used.');
+		expect(json.success).not.toContain('Maximum quantity per line');
+		await expect(page.locator('#input-package-max-weight')).toHaveValue('30');
+		await expect(page.locator('#input-max-unit-quantity')).toHaveValue('5000');
+		await page.screenshot({ path: testInfo.outputPath('packages-settings-defaults.png'), fullPage: true });
+	});
+
+	await test.step('A package over 30 kg is saved with the warning of the Correios limit', async () => {
+		await page.locator('#input-package-max-weight').fill('40');
+
+		const json = await saveSettings(page);
+
+		expect(json.success).toContain('The maximum package weight is over 30 kg, the Correios limit: heavier packages get no PAC or SEDEX.');
+		await page.screenshot({ path: testInfo.outputPath('packages-settings-over.png'), fullPage: true });
+	});
+
+	await test.step('30 kg is saved without warning and the settings keep the split on', async () => {
+		await page.locator('#input-package-max-weight').fill('30');
+
+		const json = await saveSettings(page);
+
+		expect(json.success).not.toContain('Correios limit');
+		await openSettings(page, token);
+		await expect(page.locator('#input-package-split')).toHaveValue('1');
+		await expect(page.locator('#input-package-max-weight')).toHaveValue('30');
+		await expect(page.locator('#input-max-unit-quantity')).toHaveValue('5000');
+		await page.screenshot({ path: testInfo.outputPath('packages-settings.png'), fullPage: true });
+	});
+
+	expect(errors).toEqual([]);
+});
+
+test('@packages-split quotes a cart of 45 kg in packages of 30 and 15 kg, in the simulator and at checkout', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const expected = [['PAC - 7 dia(s)', '$65.00'], ['SEDEX - 6 dia(s)', '$130.00'], ['Jadlog - 4 dia(s)', '$95.00']];
+	let simulated = [];
+
+	await login(page);
+
+	await test.step('The simulator of 3 notebooks sums Correios over the packages and keeps Jadlog of the whole cart', async () => {
+		const sent = readRequests().length;
+
+		await openProduct(page, PACKAGES_NOTEBOOK);
+		await simulate(page, '20040-020', '3');
+
+		simulated = await simulatedRates(page);
+
+		expect(simulated).toEqual(expected.map(([title, price]) => [title, price]));
+
+		const bodies = sentSince(sent, 'packages');
+
+		expect(heaviestFirst(weights(bodies))).toEqual([45, 30, 15]);
+		expect(heaviestFirst(bodies.map((body) => body.ShipmentInvoiceValue))).toEqual([300, 200, 100]);
+		await page.screenshot({ path: testInfo.outputPath('packages-simulator.png'), fullPage: true });
+	});
+
+	await test.step('The checkout of the same cart offers the same rates with the same quotes', async () => {
+		const sent = readRequests().length;
+		const rates = await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 3, testInfo, 'packages-checkout');
+
+		expectRates(rates, expected);
+		expect(heaviestFirst(weights(sentSince(sent, 'packages')))).toEqual([45, 30, 15]);
+	});
+
+	await test.step('Another visit to the checkout takes the packages from the cache', async () => {
+		const sent = readRequests().length;
+
+		await openCheckout(page);
+
+		const block = await showShippingMethods(page);
+
+		await expect(block.frenet).toHaveCount(3, { timeout: 60000 });
+		expectRates((await block.frenet.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()), expected);
+		expect(sentSince(sent, 'packages')).toHaveLength(0);
+	});
+
+	await test.step('The order is placed with the PAC of the packages', async () => {
+		const modal = (await page.locator('#button-shipping-methods').count()) > 0;
+
+		if (modal) await page.locator('#modal-shipping .btn-close').click();
+
+		const name = modal ? await chooseInModal(page, 3, testInfo, 'packages-pac') : await chooseInSelect(page, 3, testInfo, 'packages-pac');
+
+		expect(name).toContain('PAC');
+		await choosePayment(page);
+		await expect(page.locator('#checkout-confirm')).toContainText('$65.00');
+		await page.screenshot({ path: testInfo.outputPath('packages-confirm.png'), fullPage: true });
+		await placeOrder(page);
+	});
+
+	expect(errors).toEqual([]);
+});
+
+test('@packages-missing leaves out PAC when one package has no PAC', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const sent = readRequests().length;
+
+	await login(page);
+
+	const rates = await frenetRates(page, [[PACKAGES_SACK, 13]], 2, testInfo, 'packages-missing');
+
+	expectRates(rates, [['SEDEX - 6 dia(s)', '$177.00'], ['Jadlog - 4 dia(s)', '$108.50']]);
+	expect(heaviestFirst(weights(sentSince(sent, 'packages')))).toEqual([58.5, 27, 4.5]);
+	expect(errors).toEqual([]);
+});
+
+test('@packages-heavy quotes the cart whole when one unit is heavier than the package', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const sent = readRequests().length;
+
+	await login(page);
+
+	const rates = await frenetRates(page, [[PACKAGES_FRIDGE, 1], [PACKAGES_NOTEBOOK, 1]], 1, testInfo, 'packages-heavy');
+
+	expectRates(rates, [['Jadlog - 4 dia(s)', '$100.00']]);
+	expect(weights(sentSince(sent, 'packages'))).toEqual([50]);
+	expect(errors).toEqual([]);
+});
+
+test('@packages-quantity quotes a line with at most the maximum quantity and the simulator refuses more', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+
+	await test.step('The simulator refuses 3 notebooks without asking Frenet', async () => {
+		const sent = readRequests().length;
+
+		await openProduct(page, PACKAGES_NOTEBOOK);
+		await simulate(page, '20040-020', '3');
+		await expect(page.locator('#frenet-simulator-result .alert-danger')).toHaveText('The largest quantity to estimate the shipping is 2.');
+		await expect(page.locator('#input-quantity')).toHaveClass(/is-invalid/);
+		await page.screenshot({ path: testInfo.outputPath('packages-quantity-simulator.png'), fullPage: true });
+		expect(sentSince(sent, 'packages')).toHaveLength(0);
+	});
+
+	await test.step('The cart of 3 notebooks is quoted with 2, in one quote of 30 kg', async () => {
+		const sent = readRequests().length;
+		const rates = await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 3, testInfo, 'packages-quantity');
+
+		expectRates(rates, [['PAC - 7 dia(s)', '$40.00'], ['SEDEX - 6 dia(s)', '$80.00'], ['Jadlog - 4 dia(s)', '$80.00']]);
+
+		const bodies = sentSince(sent, 'packages');
+
+		expect(bodies.map((body) => body.ShippingItemArray[0].Quantity)).toEqual([2]);
+		expect(bodies.map((body) => body.ShipmentInvoiceValue)).toEqual([200]);
+	});
+
+	expect(errors).toEqual([]);
+});
+
+test('@packages-messages shows the messages of the Frenet API in the rate names, joined over the packages', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const expected = [['PAC - 7 dia(s) (Área de risco; Entrega aos sábados)', '$65.00'], ['SEDEX - 6 dia(s) (Área de risco)', '$130.00'], ['Jadlog - 4 dia(s) (Coleta em 2 dias úteis)', '$95.00']];
+
+	await login(page);
+
+	await test.step('The simulator of one notebook shows the message of each rate', async () => {
+		await openProduct(page, PACKAGES_NOTEBOOK);
+		await simulate(page, '20040-020', '1');
+		expect(await simulatedRates(page)).toEqual([['PAC - 7 dia(s) (Entrega aos sábados)', '$25.00'], ['SEDEX - 3 dia(s) (Área de risco)', '$50.00'], ['Jadlog - 4 dia(s) (Coleta em 2 dias úteis)', '$65.00']]);
+	});
+
+	await test.step('The simulator of 3 notebooks joins the messages of the packages', async () => {
+		await simulate(page, '20040-020', '3');
+		expect(await simulatedRates(page)).toEqual(expected);
+		await page.screenshot({ path: testInfo.outputPath('packages-messages-simulator.png'), fullPage: true });
+	});
+
+	await test.step('The checkout shows the same names', async () => {
+		expectRates(await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 3, testInfo, 'packages-messages'), expected);
+	});
+
+	expect(errors).toEqual([]);
+});
+
+test('@packages-busy leaves out Correios when a package gets 429 in every attempt', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const sent = readRequests().length;
+
+	await login(page);
+
+	const rates = await frenetRates(page, [[PACKAGES_NOTEBOOK, 3]], 1, testInfo, 'packages-busy');
+
+	expectRates(rates, [['Jadlog - 4 dia(s)', '$95.00']]);
+	const sentWeights = heaviestFirst(weights(sentSince(sent, 'packages-busy')));
+	const refused = sentWeights.filter((weight) => weight === 15);
+
+	expect(sentWeights.filter((weight) => weight !== 15)).toEqual([45, 30]);
+	expect(refused.length).toBeGreaterThanOrEqual(3);
+	expect(refused.length % 3).toBe(0);
+	expect(errors).toEqual([]);
+});
+
+test('@packages-simulator-limit counts each quote of a split simulation in the limit per IP', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const sent = readRequests().length;
+	const form = { product_id: String(PACKAGES_NOTEBOOK), quantity: '3', postcode: '20040-020' };
+
+	await openProduct(page, PACKAGES_NOTEBOOK);
+
+	const statuses = [];
+
+	for (let quote = 1; quote <= 2; quote++) {
+		statuses.push((await page.request.post(SIMULATOR_ROUTE, { form })).status());
+	}
+
+	expect(statuses).toEqual([200, 200]);
+
+	const response = await simulate(page, '20040-020', '3');
+
+	expect(response.status()).toBe(429);
+	await expect(page.locator('#frenet-simulator-result .alert-danger')).toHaveText(SIMULATOR_LIMIT);
+	await page.locator('#frenet-simulator').screenshot({ path: testInfo.outputPath('packages-simulator-limit.png') });
+	expect(sentSince(sent, 'packages')).toHaveLength(6);
 	expect(errors).toEqual([]);
 });
 

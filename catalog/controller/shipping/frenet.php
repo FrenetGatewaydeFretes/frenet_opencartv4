@@ -33,6 +33,11 @@ class Frenet extends Controller {
 	private const FORM_END = '</form>';
 
 	/**
+	 * @var int
+	 */
+	private int $sent_quotes = 0;
+
+	/**
 	 * Adds the simulator after the form of the product page, as the catalog/view/product/product/after event.
 	 *
 	 * @param string               $route
@@ -125,7 +130,9 @@ class Frenet extends Controller {
 		}
 
 		$log = new FrenetLog(new CoreLog(FrenetLog::FILENAME), $config->isDebug());
-		$retry_after = (new RateLimit($this->db, DB_PREFIX, $log, $config->getSimulatorLimit()))->hit(ClientIp::fromServer($this->request->server));
+		$rate_limit = new RateLimit($this->db, DB_PREFIX, $log, $config->getSimulatorLimit());
+		$client_ip = ClientIp::fromServer($this->request->server);
+		$retry_after = $rate_limit->hit($client_ip);
 
 		if ($retry_after > 0) {
 			$this->response->addHeader($this->getProtocol() . ' 429 Too Many Requests');
@@ -137,12 +144,14 @@ class Frenet extends Controller {
 		}
 
 		try {
-			$json = $this->simulate($log);
+			$json = $this->simulate($log, $config);
 		} catch (Throwable $exception) {
 			$log->error('Simulator quote failed: ' . $exception->getMessage(), ['exception' => $exception::class, 'at' => $exception->getFile() . ':' . $exception->getLine()]);
 
 			$json = ['error' => ['warning' => $this->language->get('error_unavailable')]];
 		}
+
+		$rate_limit->hit($client_ip, $this->sent_quotes - 1);
 
 		$this->respond($json);
 	}
@@ -150,11 +159,12 @@ class Frenet extends Controller {
 	/**
 	 * Rates of the product for the postcode, or the error of each field the buyer must fix, keyed like the cart button errors.
 	 *
-	 * @param FrenetLog $log
+	 * @param FrenetLog    $log
+	 * @param FrenetConfig $config
 	 *
 	 * @return array<string, mixed>
 	 */
-	private function simulate(FrenetLog $log): array {
+	private function simulate(FrenetLog $log, FrenetConfig $config): array {
 		$post = $this->request->post;
 		$typed = $post['postcode'] ?? '';
 		$postcode = Postcode::getDigits(is_string($typed) ? $typed : '');
@@ -171,6 +181,12 @@ class Frenet extends Controller {
 
 		if ($quantity < 1) {
 			return ['error' => ['quantity' => $this->language->get('error_simulator_quantity')]];
+		}
+
+		$max_quantity = $config->getMaxUnitQuantity();
+
+		if ($quantity > $max_quantity) {
+			return ['error' => ['quantity' => sprintf($this->language->get('error_simulator_maximum'), $max_quantity)]];
 		}
 
 		$this->load->model('catalog/product');
@@ -213,6 +229,8 @@ class Frenet extends Controller {
 		$this->setTaxAddresses($address);
 
 		$method = $this->model_extension_opencartfrenetv4_shipping_frenet->getProductQuote($address, $product);
+
+		$this->sent_quotes = $this->model_extension_opencartfrenetv4_shipping_frenet->getSentQuotes();
 
 		if (!$method) {
 			return ['error' => ['warning' => $this->language->get('error_no_services')]];

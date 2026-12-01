@@ -12,6 +12,8 @@ use Frenet\Module;
 use Frenet\Quote\Cache;
 use Frenet\Quote\Item;
 use Frenet\Quote\Request;
+use Frenet\Quote\Result;
+use Frenet\Quote\Service;
 use Frenet\Quote\UnavailableException;
 use Opencart\System\Library\Cache as CoreCache;
 use Opencart\System\Library\Log as CoreLog;
@@ -129,6 +131,89 @@ final class ApiTest extends TestCase {
 		self::assertStringContainsString('"token":"********"', $this->writer->lines[0]);
 		self::assertStringStartsWith('DEBUG Quote response {"attempt":1,"status":200', $this->writer->lines[1]);
 		self::assertStringNotContainsString('abc123', implode("\n", $this->writer->lines));
+	}
+
+	public function testCountsTheRequestsSentWithRetriesButNotTheCachedOnes(): void {
+		$client = new FakeClient([new Response(200, self::QUOTE), new Response(503, ''), new Response(200, self::QUOTE)]);
+		$api = $this->createApi($client, 'abc123', 5, 3);
+
+		$api->quote($this->createRequest());
+		$api->quoteAll(['full' => $this->createRequest(), 1 => $this->createRequest(2)]);
+
+		self::assertSame(3, $api->getSentCount());
+	}
+
+	public function testNamesTheRequestOfEachDebugLineWhenSeveralAreSent(): void {
+		$client = new FakeClient([new Response(200, self::QUOTE), new Response(200, self::QUOTE)]);
+
+		(new Api($client, new Cache($this->store), new Log($this->writer, true), 'abc123', '4.1.0.4', 5, 1))->quoteAll(['full' => $this->createRequest(), 1 => $this->createRequest(2)]);
+
+		self::assertStringStartsWith('DEBUG Quote request {"request":"full","url":', $this->writer->lines[0]);
+		self::assertStringStartsWith('DEBUG Quote request {"request":1,"url":', $this->writer->lines[1]);
+		self::assertStringStartsWith('DEBUG Quote response {"request":"full","attempt":1,', $this->writer->lines[2]);
+		self::assertStringStartsWith('DEBUG Quote response {"request":1,"attempt":1,', $this->writer->lines[3]);
+	}
+
+	public function testQuotesSeveralRequestsInOneRoundAndKeepsEachResultUnderItsKey(): void {
+		$client = new FakeClient([new Response(200, self::QUOTE), new Response(200, self::QUOTE)]);
+
+		$results = $this->createApi($client, 'abc123', 5, 3)->quoteAll(['full' => $this->createRequest(), 1 => $this->createRequest(2)]);
+
+		self::assertSame(['full', 1], array_keys($results));
+		self::assertCount(2, $client->sent);
+		self::assertInstanceOf(Result::class, $results[1]);
+		self::assertSame('SEDEX', $results[1]->getServices()[0]->getDescription());
+		self::assertSame([], $this->writer->lines);
+	}
+
+	public function testSendsIdenticalRequestsOnceAndSharesTheAnswer(): void {
+		$client = new FakeClient([new Response(200, self::QUOTE), new Response(503, ''), new Response(200, self::QUOTE)]);
+		$api = $this->createApi($client, 'abc123', 5, 2);
+
+		$results = $api->quoteAll(['full' => $this->createRequest(3), 1 => $this->createRequest(), 2 => $this->createRequest(), 3 => $this->createRequest()]);
+
+		self::assertCount(3, $client->sent);
+		self::assertSame(3, $api->getSentCount());
+		self::assertSame(['full', 1, 2, 3], array_keys($results));
+		self::assertSame($results[1], $results[2]);
+		self::assertSame($results[1], $results[3]);
+		self::assertInstanceOf(Result::class, $results[3]);
+	}
+
+	public function testRetriesOnlyTheRequestsThatFailed(): void {
+		$client = new FakeClient([new Response(200, self::QUOTE), new Response(503, '{"Message":"Indisponível"}'), new Response(200, self::QUOTE)]);
+
+		$results = $this->createApi($client, 'abc123', 5, 3)->quoteAll(['full' => $this->createRequest(), 1 => $this->createRequest(2)]);
+
+		self::assertCount(3, $client->sent);
+		self::assertSame($client->sent[1]['body'], $client->sent[2]['body']);
+		self::assertInstanceOf(Result::class, $results['full']);
+		self::assertInstanceOf(Result::class, $results[1]);
+		self::assertSame(['ERROR Quote attempt 1/3 failed: HTTP 503: Indisponível (1)'], $this->writer->lines);
+	}
+
+	public function testReturnsTheFailureOfEachRequestWithoutStoppingTheOthers(): void {
+		$client = new FakeClient([new Response(401, '{"Message":"Acesso negado!"}'), new Response(200, self::QUOTE), new HttpException('Connection refused', 7)]);
+
+		$results = $this->createApi($client, 'abc123', 5, 1)->quoteAll(['full' => $this->createRequest(), 1 => $this->createRequest(2), 2 => $this->createRequest(3)]);
+
+		self::assertCount(3, $client->sent);
+		self::assertInstanceOf(UnavailableException::class, $results['full']);
+		self::assertSame(401, $results['full']->getCode());
+		self::assertInstanceOf(Result::class, $results[1]);
+		self::assertInstanceOf(UnavailableException::class, $results[2]);
+		self::assertStringContainsString('Last error: Connection refused', $results[2]->getMessage());
+	}
+
+	public function testSendsOnlyTheRequestsMissingFromTheCache(): void {
+		$this->createApi(new FakeClient([new Response(200, self::QUOTE)]), 'abc123', 5, 1)->quote($this->createRequest(2));
+		$client = new FakeClient([new Response(200, self::QUOTE)]);
+
+		$results = $this->createApi($client, 'abc123', 5, 1)->quoteAll(['full' => $this->createRequest(), 1 => $this->createRequest(2)]);
+
+		self::assertCount(1, $client->sent);
+		self::assertSame(json_encode($this->createRequest()->toArray()), $client->sent[0]['body']);
+		self::assertInstanceOf(Result::class, $results[1]);
 	}
 
 	public function testQuotesTheServicesOfTheMock(): void {
@@ -323,6 +408,39 @@ final class ApiTest extends TestCase {
 		self::assertStringNotContainsString('abc123', implode("\n", $this->writer->lines));
 	}
 
+	public function testAnswersByWeightForThePackageSplit(): void {
+		$api = $this->createApi(new Client(), 'packages', 5, 1, getenv('FRENET_MOCK_URL') . '/shipping/quote');
+		$heavy = $api->quote($this->createHeavyRequest(3));
+		$package = $api->quote($this->createHeavyRequest(2));
+
+		self::assertSame(['Jadlog'], array_map(static fn (Service $service): string => $service->getCarrier(), $heavy->getServices()));
+		self::assertSame('Peso excedido', $heavy->getErrors()[0]['message']);
+		self::assertSame([40.0, 80.0, 80.0], array_map(static fn (Service $service): float => $service->getPrice(), $package->getServices()));
+		self::assertSame(6, $package->getServices()[1]->getDeliveryTime());
+	}
+
+	public function testAnswersTooManyRequestsForTheFifteenKiloPackageWhenBusy(): void {
+		$api = $this->createApi(new Client(), 'packages-busy', 5, 1, getenv('FRENET_MOCK_URL') . '/shipping/quote');
+
+		try {
+			$api->quote($this->createHeavyRequest(1));
+			self::fail('Expected the busy mock to refuse the 15 kg package');
+		} catch (UnavailableException $exception) {
+			self::assertStringContainsString('HTTP 429: Too many requests', $exception->getMessage());
+		}
+
+		self::assertCount(3, $api->quote($this->createHeavyRequest(2))->getServices());
+	}
+
+	public function testSendsAMessageWithEachServiceThatCanBeOffered(): void {
+		$api = $this->createApi(new Client(), 'packages-msg', 5, 1, getenv('FRENET_MOCK_URL') . '/shipping/quote');
+		$messages = static fn (Result $result): array => array_map(static fn (Service $service): string => $service->getMessage(), $result->getServices());
+
+		self::assertSame(['Entrega aos sábados', 'Área de risco', 'Coleta em 2 dias úteis'], $messages($api->quote($this->createHeavyRequest(1))));
+		self::assertSame(['Área de risco', 'Área de risco', 'Coleta em 2 dias úteis'], $messages($api->quote($this->createHeavyRequest(2))));
+		self::assertSame(['Coleta em 2 dias úteis'], $messages($api->quote($this->createHeavyRequest(3))));
+	}
+
 	/**
 	 * Api with the given client and token, logging errors only.
 	 *
@@ -339,11 +457,24 @@ final class ApiTest extends TestCase {
 	}
 
 	/**
-	 * Request with one item.
+	 * Request with one line.
+	 *
+	 * @param int $quantity
 	 *
 	 * @return Request
 	 */
-	private function createRequest(): Request {
-		return new Request('01310100', '20040020', 'BR', 100.0, '', [new Item(1.0, 16.0, 2.0, 11.0, 1, 'product 11', '')], '4.1.0.4');
+	private function createRequest(int $quantity = 1): Request {
+		return new Request('01310100', '20040020', 'BR', 100.0, '', [new Item(1.0, 16.0, 2.0, 11.0, $quantity, 'product 11', '')], '4.1.0.4');
+	}
+
+	/**
+	 * Request with a line of laptops of 15 kg each.
+	 *
+	 * @param int $quantity
+	 *
+	 * @return Request
+	 */
+	private function createHeavyRequest(int $quantity): Request {
+		return new Request('01310100', '20040020', 'BR', 100.0, '', [new Item(15.0, 30.0, 4.0, 20.0, $quantity, 'MBA', '')], '4.1.0.4');
 	}
 }
