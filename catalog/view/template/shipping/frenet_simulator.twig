@@ -40,6 +40,11 @@
 	});
 
 	var show = function(json) {
+		if (json['disabled']) {
+			simulator.children('label, .input-group').remove();
+			simulator.data('next', null);
+		}
+
 		if (json['error']) {
 			for (var key in json['error']) {
 				var id = key.replaceAll('_', '-');
