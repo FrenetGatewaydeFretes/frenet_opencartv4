@@ -352,7 +352,7 @@ else
 	[ "$(grep -c 'Simulator quote limit reached (3 quotes per 60 seconds): IP .* blocked for [0-9]* seconds' <<< "$frenet_log")" = 1 ] || fail "frenet.log does not have the simulator block exactly once"
 
 	echo "Running Playwright $PLAYWRIGHT_VERSION: simulator turned off"
-	sql "DELETE FROM oc_setting WHERE \`key\` IN ('shipping_frenet_simulator', 'shipping_frenet_simulator_limit'); INSERT INTO oc_setting (store_id, code, \`key\`, value, serialized) VALUES (0, 'shipping_frenet', 'shipping_frenet_simulator', '0', 0)"
+	sql "DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_simulator_limit'"
 	playwright @simulator-off
 	sql "DELETE FROM oc_setting WHERE \`key\` = 'shipping_frenet_simulator'"
 
