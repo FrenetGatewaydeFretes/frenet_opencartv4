@@ -52,6 +52,7 @@ const readRequests = () => (fs.existsSync(REQUESTS) ? fs.readFileSync(REQUESTS, 
 const SIMULATOR_ROUTE = 'index.php?route=extension/opencartfrenetv4/shipping/frenet|quote';
 const SIMULATOR_POSTCODE = 'Enter a valid postcode, such as 01310-100.';
 const SIMULATOR_LIMIT = 'Too many shipping estimates in a short time. Wait a minute and try again.';
+const SIMULATOR_OFF = 'Shipping estimates aren\'t available on this page. You\'ll see the delivery options in the cart.';
 const SIMULATOR_FORM = { product_id: '1001', quantity: '2', postcode: '20040-020' };
 const route = (path, method) => new RegExp(`route=${path}(\\||%7C|\\.)${method}`, 'i');
 
@@ -739,16 +740,34 @@ test('@simulator-limit blocks the quotes of an IP above the limit per minute', a
 	expect(errors).toEqual([]);
 });
 
-test('@simulator-off shows no simulator and refuses its quotes when turned off', async ({ page }) => {
+test('@simulator-off hides the simulator of a product page opened before it was turned off and shows none after', async ({ page, context }, testInfo) => {
 	const errors = watch(page);
+	const token = await login(page);
+	const shop = await context.newPage();
+	const shop_errors = watch(shop);
 
-	await openProduct(page, 1001);
-	await expect(page.locator('#frenet-simulator')).toHaveCount(0);
+	await openProduct(shop, 1001);
+	await expect(shop.locator('#input-frenet-postcode')).toBeVisible();
+	await openSettings(page, token);
+	await page.locator('#input-simulator').selectOption('0');
+	expect((await saveSettings(page)).success).toBeTruthy();
+	await shop.locator('#input-frenet-postcode').fill('20040-020');
 
-	const response = await page.request.post(SIMULATOR_ROUTE, { form: SIMULATOR_FORM });
+	const answered = shop.waitForResponse((response) => response.request().method() === 'POST' && route('extension/opencartfrenetv4/shipping/frenet', 'quote').test(response.url()));
 
-	expect((await response.json()).error.warning).toBe('The shipping estimate is turned off.');
-	expect(errors).toEqual([]);
+	await shop.locator('#input-frenet-postcode').press('Enter');
+	expect(await (await answered).json()).toEqual({ disabled: true, error: { warning: SIMULATOR_OFF } });
+	await expect(shop.locator('#frenet-simulator-result .alert-danger')).toHaveText(SIMULATOR_OFF);
+	await expect(shop.locator('#input-frenet-postcode')).toHaveCount(0);
+	await expect(shop.locator('#button-frenet-simulator')).toHaveCount(0);
+	await shop.screenshot({ path: testInfo.outputPath('simulator-off.png'), fullPage: true });
+	await openProduct(shop, 1001);
+	await expect(shop.locator('#frenet-simulator')).toHaveCount(0);
+
+	const response = await shop.request.post(SIMULATOR_ROUTE, { form: SIMULATOR_FORM });
+
+	expect((await response.json()).error.warning).toBe(SIMULATOR_OFF);
+	expect([...errors, ...shop_errors]).toEqual([]);
 });
 
 test('@simulator-units sends the product page to Frenet in kilograms and centimetres, also without unit classes', async ({ page }, testInfo) => {
