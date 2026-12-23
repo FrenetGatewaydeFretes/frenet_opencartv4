@@ -17,6 +17,7 @@ $_['text_default_used']           = '%s precisa ser maior que zero: usado %s.';
 $_['text_package_over_correios']  = 'O peso máximo por pacote passa de %s kg, o limite dos Correios: os pacotes mais pesados ficam sem PAC e SEDEX.';
 $_['text_geo_zone_missing']       = 'A região geográfica escolhida para a Frenet foi excluída, e o frete Frenet não aparece para nenhum endereço. Escolha outra região e salve.';
 $_['text_total_installed']        = 'A taxa dos carrinhos sem envio foi instalada em Extensões → Totais do pedido, como Frenet - taxa de produtos virtuais.';
+$_['text_simulator_off']          = 'Com o simulador desabilitado, a página do produto não cota fretes e não mostra nada ao cliente. O frete continua sendo calculado no carrinho e no checkout.';
 
 // Entry
 $_['entry_token']                 = 'Token';
