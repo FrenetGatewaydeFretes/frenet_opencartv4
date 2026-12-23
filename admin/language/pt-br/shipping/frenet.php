@@ -16,7 +16,7 @@ $_['text_adjusted_min']           = '%s aceita só números inteiros a partir de
 $_['text_default_used']           = '%s precisa ser maior que zero: usado %s.';
 $_['text_package_over_correios']  = 'O peso máximo por pacote passa de %s kg, o limite dos Correios: os pacotes mais pesados ficam sem PAC e SEDEX.';
 $_['text_geo_zone_missing']       = 'A região geográfica escolhida para a Frenet foi excluída, e o frete Frenet não aparece para nenhum endereço. Escolha outra região e salve.';
-$_['text_total_installed']        = 'A taxa dos carrinhos sem envio foi instalada em Extensões → Totais do pedido, como Frenet - taxa de produtos virtuais.';
+$_['text_total_installed']        = 'A taxa de produtos virtuais foi instalada em Extensões → Totais do pedido, como Frenet - taxa de produtos virtuais.';
 $_['text_simulator_off']          = 'Com o simulador desabilitado, a página do produto não cota fretes e não mostra nada ao cliente. O frete continua sendo calculado no carrinho e no checkout.';
 
 // Entry
@@ -67,7 +67,7 @@ $_['help_timeout']                = 'Quanto cada tentativa de cotação espera a
 $_['help_attempts']               = 'Quantas vezes a cotação é enviada quando a Frenet não responde ou responde com erro do servidor, de 1 a 3. Token inválido e as outras recusas da Frenet (erros 4xx, exceto 408 e 429) nunca são repetidos.';
 $_['help_simulator']              = 'Mostra na página do produto um campo de CEP que calcula os fretes Frenet do produto, com os preços e prazos do carrinho.';
 $_['help_simulator_limit']        = 'Quantas simulações cada IP pode fazer por minuto. Uma simulação dividida em pacotes conta uma vez por cotação enviada à Frenet. Acima disso, o simulador pede para aguardar e o bloqueio vai para o frenet.log. Use 0 para não limitar.';
-$_['help_virtual_fee']            = 'Cobra uma taxa fixa, uma vez por pedido, quando o carrinho tem um produto cadastrado sem frete, como e-book ou serviço. Com produtos com envio, a taxa é somada a cada frete Frenet; só com produtos sem envio, ela aparece numa linha dos totais do pedido.';
+$_['help_virtual_fee']            = 'Cobra uma taxa fixa, uma vez por pedido, quando o carrinho tem um produto cadastrado sem frete, como e-book ou serviço. Ela aparece numa linha própria dos totais do pedido; com produtos com envio, só quando o comprador escolhe um frete Frenet. Um cupom com frete grátis não a desconta.';
 $_['help_virtual_fee_amount']     = 'Valor cobrado uma vez por pedido, na moeda padrão da loja, com o Grupo de impostos do frete Frenet.';
 $_['help_virtual_fee_name']       = 'Nome mostrado ao comprador no carrinho, no checkout e no pedido. Em branco, usa o do exemplo.';
 $_['help_debug']                  = 'Grava em frenet.log cada requisição e resposta da cotação, sem o token. Os erros são gravados sempre.';

@@ -16,7 +16,7 @@ $_['text_adjusted_min']           = '%s only accepts whole numbers from 0: %d us
 $_['text_default_used']           = '%s must be greater than zero: %s used.';
 $_['text_package_over_correios']  = 'The maximum package weight is over %s kg, the Correios limit: heavier packages get no PAC or SEDEX.';
 $_['text_geo_zone_missing']       = 'The geo zone chosen for Frenet was deleted, so Frenet shipping is offered to no address. Choose another geo zone and save.';
-$_['text_total_installed']        = 'The fee of carts without shipping was installed in Extensions > Order Totals, as Frenet - virtual products fee.';
+$_['text_total_installed']        = 'The virtual products fee was installed in Extensions > Order Totals, as Frenet - virtual products fee.';
 $_['text_simulator_off']          = 'With the simulator disabled, the product page doesn\'t estimate shipping and shows nothing to the buyer. Shipping is still quoted in the cart and at checkout.';
 
 // Entry
@@ -67,7 +67,7 @@ $_['help_timeout']                = 'How long each quote attempt waits for Frene
 $_['help_attempts']               = 'How many times the quote is sent when Frenet does not answer or answers with a server error, from 1 to 3. An invalid token and the other refusals of Frenet (4xx errors other than 408 and 429) are never retried.';
 $_['help_simulator']              = 'Shows on the product page a postcode field that estimates the Frenet rates of the product, with the cart prices and delivery times.';
 $_['help_simulator_limit']        = 'How many estimates each IP may ask per minute. An estimate split in packages counts once per quote sent to Frenet. Above it, the simulator asks to wait and the block goes to frenet.log. Use 0 for no limit.';
-$_['help_virtual_fee']            = 'Charges a fixed fee, once per order, when the cart has a product that is not shipped (Requires Shipping? No), such as a processing fee. With shipped products, the fee is added to each Frenet rate; with products that are not shipped only, it shows as a line of the order totals.';
+$_['help_virtual_fee']            = 'Charges a fixed fee, once per order, when the cart has a product that is not shipped (Requires Shipping? No), such as a processing fee. It shows as a line of its own in the order totals; with shipped products, only when the customer chooses a Frenet rate. A free shipping coupon does not discount it.';
 $_['help_virtual_fee_amount']     = 'Amount charged once per order, in the default currency of the store, with the Tax Class of the Frenet shipping.';
 $_['help_virtual_fee_name']       = 'Name shown to the buyer in the cart, at checkout and in the order. When blank, the one of the example is used.';
 $_['help_debug']                  = 'Writes every quote request and response to frenet.log, without the token. Errors are always written.';
