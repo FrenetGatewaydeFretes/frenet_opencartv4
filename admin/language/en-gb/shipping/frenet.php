@@ -17,6 +17,7 @@ $_['text_default_used']           = '%s must be greater than zero: %s used.';
 $_['text_package_over_correios']  = 'The maximum package weight is over %s kg, the Correios limit: heavier packages get no PAC or SEDEX.';
 $_['text_geo_zone_missing']       = 'The geo zone chosen for Frenet was deleted, so Frenet shipping is offered to no address. Choose another geo zone and save.';
 $_['text_total_installed']        = 'The fee of carts without shipping was installed in Extensions > Order Totals, as Frenet - virtual products fee.';
+$_['text_simulator_off']          = 'With the simulator disabled, the product page doesn\'t estimate shipping and shows nothing to the buyer. Shipping is still quoted in the cart and at checkout.';
 
 // Entry
 $_['entry_token']                 = 'Token';
