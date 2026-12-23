@@ -7,11 +7,11 @@ use Frenet\VirtualFee;
 use Opencart\System\Engine\Model;
 
 /**
- * Frenet order total: the virtual products fee of a cart without shipped products, which checks out without the shipping step.
+ * Frenet order total: the virtual products fee in a line of its own, which a free shipping coupon does not discount as it discounts the shipping.
  */
 class Frenet extends Model {
 	/**
-	 * Adds the virtual products fee and its tax to the totals of a cart without shipped products.
+	 * Adds the virtual products fee and its tax to the totals: always without shipped products, otherwise only with a Frenet rate.
 	 *
 	 * @param array<int, array<string, mixed>> $totals
 	 * @param array<int, float>                $taxes
@@ -20,10 +20,6 @@ class Frenet extends Model {
 	 * @return void
 	 */
 	public function getTotal(array &$totals, array &$taxes, float &$total): void {
-		if ($this->cart->hasShipping()) {
-			return;
-		}
-
 		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
 
 		$config = new FrenetConfig($this->config);
@@ -33,9 +29,9 @@ class Frenet extends Model {
 		}
 
 		$virtual_fee = new VirtualFee($config);
-		$fee = $virtual_fee->getAmount($this->cart->getProducts());
+		$fee = $virtual_fee->getAmount($this->cart->getProducts(), $this->session->data['shipping_method'] ?? null);
 
-		if ($fee <= 0 || !$this->isInGeoZone($config->getGeoZoneId()) || $this->hasFreeShippingCoupon()) {
+		if ($fee <= 0 || (!$this->cart->hasShipping() && !$this->isInGeoZone($config->getGeoZoneId()))) {
 			return;
 		}
 
@@ -59,22 +55,7 @@ class Frenet extends Model {
 	}
 
 	/**
-	 * Whether the coupon of the session gives free shipping, which waives the fee as it waives the Frenet rate that carries it.
-	 *
-	 * @return bool
-	 */
-	private function hasFreeShippingCoupon(): bool {
-		if (empty($this->session->data['coupon']) || !$this->config->get('total_coupon_status')) {
-			return false;
-		}
-
-		$this->load->model('marketing/coupon');
-
-		return !empty($this->model_marketing_coupon->getCoupon((string)$this->session->data['coupon'])['shipping']);
-	}
-
-	/**
-	 * Whether the payment address, or the store address before the buyer gives one, is in the Frenet geo zone.
+	 * Whether the payment address of a cart without shipping, or the store address before the buyer gives one, is in the Frenet geo zone.
 	 *
 	 * @param int $geo_zone_id
 	 *
