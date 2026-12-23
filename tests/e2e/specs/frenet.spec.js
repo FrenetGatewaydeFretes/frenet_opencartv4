@@ -829,7 +829,7 @@ test('@simulator-variant quotes a variant as the cart button adds it to the cart
 	expect(errors).toEqual([]);
 });
 
-const VIRTUAL_FEE = { name: 'Order processing fee', amount: '$4.90', suffix: ' + Order processing fee ($4.90)' };
+const VIRTUAL_FEE = { name: 'Order processing fee', amount: '$4.90' };
 const VIRTUAL_FEE_EBOOK = 1002;
 const VIRTUAL_FEE_SHIRT = 1001;
 
@@ -908,30 +908,40 @@ test('@virtual-fee-settings turns the virtual products fee on only with an amoun
 	expect(errors).toEqual([]);
 });
 
-test('@virtual-fee-mixed adds the fee once to each Frenet rate of a cart with a product that is not shipped', async ({ page }, testInfo) => {
-	const errors = watch(page);
-
-	await login(page);
-	await startCheckout(page, [[VIRTUAL_FEE_SHIRT, 1], [VIRTUAL_FEE_EBOOK, 1]]);
-
+const chooseFirstFrenetRate = async (page, testInfo, shot) => {
 	const block = await showShippingMethods(page);
 
 	await expect(block.frenet).toHaveCount(2, { timeout: 60000 });
 
 	const rates = (await block.frenet.allInnerTexts()).map((text) => text.trim());
-
-	expect(rates[0]).toMatch(/^PAC - 7 dia\(s\) \+ Order processing fee \(\$4\.90\)( - |\s+)\$30\.80$/);
-	expect(rates[1]).toMatch(/^SEDEX - 3 dia\(s\) \+ Order processing fee \(\$4\.90\)( - |\s+)\$47\.40$/);
-
 	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
 
 	if (modal) await page.locator('#modal-shipping .btn-close').click();
 
-	const name = modal ? await chooseInModal(page, 2, testInfo, 'virtual-fee-mixed') : await chooseInSelect(page, 2, testInfo, 'virtual-fee-mixed');
+	const name = modal ? await chooseInModal(page, 2, testInfo, shot) : await chooseInSelect(page, 2, testInfo, shot);
+
+	return { rates, name };
+};
+
+test('@virtual-fee-mixed charges the fee once in its own total line of a cart with a Frenet rate and a product that is not shipped', async ({ page }, testInfo) => {
+	const errors = watch(page);
+
+	await login(page);
+	await startCheckout(page, [[VIRTUAL_FEE_SHIRT, 1], [VIRTUAL_FEE_EBOOK, 1]]);
+
+	const { rates, name } = await chooseFirstFrenetRate(page, testInfo, 'virtual-fee-mixed');
+
+	expect(rates[0]).toMatch(/^PAC - 7 dia\(s\)( - |\s+)\$25\.90$/);
+	expect(rates[1]).toMatch(/^SEDEX - 3 dia\(s\)( - |\s+)\$42\.50$/);
 
 	await choosePayment(page);
-	await expect(page.locator('#checkout-confirm')).toContainText(name);
-	await expect(page.locator('#checkout-confirm')).toContainText('$30.80');
+
+	const confirm = page.locator('#checkout-confirm');
+
+	await expect(confirm).toContainText(name);
+	await expect(confirm).toContainText('$25.90');
+	await expect(confirm).toContainText(/Order processing fee\s+\$4\.90/);
+	expect((await confirm.innerText()).split(VIRTUAL_FEE.name)).toHaveLength(2);
 	await page.screenshot({ path: testInfo.outputPath('virtual-fee-mixed-confirm.png'), fullPage: true });
 	await placeOrder(page);
 	expect(errors).toEqual([]);
@@ -972,23 +982,49 @@ test('@virtual-fee-virtual charges the fee once in the totals of a cart without 
 	expect(errors).toEqual([]);
 });
 
-test('@virtual-fee-coupon waives the fee with a free shipping coupon and keeps it with a discount coupon', async ({ page }, testInfo) => {
+test('@virtual-fee-coupon keeps the fee with a free shipping coupon, which discounts only the shipping, and with a discount coupon', async ({ page }, testInfo) => {
 	const errors = watch(page);
 
 	await login(page);
 	await loginCustomer(page);
 
-	const added = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_EBOOK), quantity: '1' } });
+	await test.step('The free shipping coupon keeps the fee of the cart with the e-book only', async () => {
+		const added = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_EBOOK), quantity: '1' } });
 
-	expect(added.ok()).toBeTruthy();
+		expect(added.ok()).toBeTruthy();
 
-	await applyCoupon(page, 'FRETEGRATIS');
-	expect(await cartTotals(page)).not.toContain(VIRTUAL_FEE.name);
-	await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-free.png'), fullPage: true });
+		await applyCoupon(page, 'FRETEGRATIS');
+		expect(await cartTotals(page)).toMatch(/Order processing fee\s+\$4\.90/);
+		await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-free.png'), fullPage: true });
+	});
 
-	await applyCoupon(page, 'FRENET10');
-	expect(await cartTotals(page)).toMatch(/Order processing fee\s+\$4\.90/);
-	await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-discount.png'), fullPage: true });
+	await test.step('The discount coupon keeps the fee of the cart with the e-book only', async () => {
+		await applyCoupon(page, 'FRENET10');
+		expect(await cartTotals(page)).toMatch(/Order processing fee\s+\$4\.90/);
+		await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-discount.png'), fullPage: true });
+	});
+
+	await test.step('The free shipping coupon discounts only the Frenet rate of the cart with the shirt and the e-book', async () => {
+		const shirt = await page.request.post('index.php?route=checkout/cart|add', { form: { product_id: String(VIRTUAL_FEE_SHIRT), quantity: '1' } });
+
+		expect(shirt.ok()).toBeTruthy();
+
+		await applyCoupon(page, 'FRETEGRATIS');
+		await openCheckout(page);
+
+		const { name } = await chooseFirstFrenetRate(page, testInfo, 'virtual-fee-coupon-mixed');
+
+		await choosePayment(page);
+
+		const confirm = page.locator('#checkout-confirm');
+
+		await expect(confirm).toContainText(name);
+		await expect(confirm).toContainText(/Order processing fee\s+\$4\.90/);
+		expect(await confirm.innerText()).not.toContain('$30.80');
+		await page.screenshot({ path: testInfo.outputPath('virtual-fee-coupon-mixed-confirm.png'), fullPage: true });
+		await placeOrder(page);
+	});
+
 	expect(errors).toEqual([]);
 });
 
