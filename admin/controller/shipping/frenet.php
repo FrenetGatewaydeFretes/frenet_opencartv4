@@ -51,9 +51,9 @@ class Frenet extends Controller {
 	private const TRACKING_FIELD = 'frenet_tracking';
 
 	/**
-	 * @var array<int, string>
+	 * @var string
 	 */
-	private const LANGUAGE_FALLBACK = ['en-gb'];
+	private const LANGUAGE_DEFAULT = 'en-gb';
 
 	/**
 	 * @var string
@@ -743,9 +743,9 @@ class Frenet extends Controller {
 	 * @return Language
 	 */
 	private function getOrderLanguage(string $language_code): Language {
-		$language = new Language('en-gb');
+		$language = new Language(self::LANGUAGE_DEFAULT);
 
-		foreach (array_unique(array_merge([$language_code], self::LANGUAGE_FALLBACK)) as $code) {
+		foreach (array_unique([$language_code, self::LANGUAGE_DEFAULT]) as $code) {
 			if (!preg_match('/^[a-z]{2}(-[a-z]{2})?$/', $code)) {
 				continue;
 			}
