@@ -46,6 +46,36 @@ final class PlatformTest extends TestCase {
 		);
 	}
 
+	#[TestWith(['4.0.0.0', 'admin/controller/sale/order|history/after'])]
+	#[TestWith(['4.0.1.1', 'admin/controller/sale/order|history/after'])]
+	#[TestWith(['4.0.2.0', 'admin/controller/sale/order.history/after'])]
+	#[TestWith(['4.1.0.4', 'admin/controller/sale/order.history/after'])]
+	public function testBuildsControllerTriggersWithTheSeparatorOfTheRelease(string $version, string $trigger): void {
+		self::assertSame($trigger, (new Platform($version))->getControllerTrigger('admin', 'sale/order', 'history', 'after'));
+	}
+
+	#[TestWith(['4.0.0.0', 'catalog/model/checkout/order/getOrder/after'])]
+	#[TestWith(['4.0.2.3', 'catalog/model/checkout/order/getOrder/after'])]
+	#[TestWith(['4.1.0.0', 'catalog/model/checkout/order.getOrder/after'])]
+	#[TestWith(['4.1.0.4', 'catalog/model/checkout/order.getOrder/after'])]
+	public function testBuildsModelTriggersWithTheSeparatorOfTheRelease(string $version, string $trigger): void {
+		self::assertSame($trigger, (new Platform($version))->getModelTrigger('catalog', 'checkout/order', 'getOrder', 'after'));
+	}
+
+	#[TestWith(['4.0.0.0', 'sale/order|call', 'action=sale/order|addHistory'])]
+	#[TestWith(['4.0.1.1', 'sale/order|call', 'action=sale/order|addHistory'])]
+	#[TestWith(['4.0.2.0', 'sale/order.call', 'action=sale/order.addHistory&store_id=2&language=pt-br'])]
+	#[TestWith(['4.0.2.3', 'sale/order.call', 'action=sale/order.addHistory&store_id=2&language=pt-br'])]
+	#[TestWith(['4.1.0.0', 'sale/order.call', 'call=history_add&store_id=2&language=pt-br&currency=BRL'])]
+	#[TestWith(['4.1.0.4', 'sale/order.call', 'call=history_add&store_id=2&language=pt-br&currency=BRL'])]
+	public function testBuildsTheHistoryCallOfTheRelease(string $version, string $route, string $query): void {
+		self::assertSame([$route, $query], (new Platform($version))->getHistoryCall(2, 'pt-br', 'BRL'));
+	}
+
+	public function testEncodesTheStoreOfTheHistoryCall(): void {
+		self::assertSame(['sale/order.call', 'call=history_add&store_id=0&language=en%26x&currency=US%20D'], (new Platform('4.1.0.4'))->getHistoryCall(0, 'en&x', 'US D'));
+	}
+
 	#[TestWith(['4.0.0.0', true, false])]
 	#[TestWith(['4.0.2.3', true, false])]
 	#[TestWith(['4.1.0.0', false, false])]
