@@ -99,7 +99,7 @@ class Config {
 	}
 
 	/**
-	 * Token generated in the Frenet panel that authenticates every API call, or the one version 1.0.0 saved until the settings are opened.
+	 * Token generated in the Frenet panel that authenticates every API call, or the 1.0.0 one until settings open.
 	 *
 	 * @return string
 	 */

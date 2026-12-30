@@ -222,6 +222,7 @@ O módulo segue o padrão de código do OpenCart 4: o `.php-cs-fixer.php` é o d
 - Classes de fora do arquivo entram por `use`, com alias quando o nome coincide (`use Opencart\System\Engine\Config as CoreConfig;`).
 - Todo método tem um docblock com o resumo em uma linha e os tipos em `@param` e `@return`. O construtor só com propriedades promovidas não tem docblock.
 - Sem comentários no meio do código.
+- Linhas de até 120 colunas, com o tab contando 4. Chamada ou array que não cabe vai com um argumento ou item por linha; condição ou expressão longa ganha uma variável com nome que diga o que ela é; SQL e textos longos quebram com o `.` no começo da linha seguinte. O `composer compat` barra a linha longa (`Generic.Files.LineLength` no `phpcs.xml.dist`) nos mesmos arquivos do PHPCompatibility; os arquivos de idioma e os testes ficam de fora, porque cada texto de idioma é uma linha só.
 - Os arquivos de `admin/` e `catalog/` entram no fixer e no PHPCompatibility à medida que forem reescritos (`.php-cs-fixer.php` e `phpcs.xml.dist`).
 
 As classes de teste são `final`, e por isso o fixer exige `self::` nas asserções. Casos da mesma regra com entradas diferentes usam `#[TestWith]` ou `#[DataProvider]`.
@@ -243,7 +244,7 @@ docker run --rm -u "$(id -u):$(id -g)" -e COMPOSER_HOME=/tmp/composer -v "$PWD":
 | --- | --- |
 | `composer check` | roda `cs`, `compat`, `phpstan` e `test`, como o CI |
 | `composer cs` / `composer cs-fix` | confere / aplica o padrão de código |
-| `composer compat` | PHPCompatibility do PHP 8.0 em diante em `system/library/frenet`, nos controllers e no model |
+| `composer compat` | PHPCompatibility do PHP 8.0 em diante e linhas de até 120 colunas em `system/library/frenet`, nos controllers e nos models |
 | `composer phpstan` | PHPStan nível 10 com as regras estritas: a biblioteca analisada como PHP 8.0 (`phpstan.neon.dist`) e os testes como PHP 8.2, o mínimo do PHPUnit 11 (`phpstan.tests.neon.dist`) |
 | `composer test` | PHPUnit; sobe o mock da Frenet sozinho na porta 8765 e falha com avisos de obsoleto, notices e saída na tela |
 | `composer lint` | `php -l` em `admin/`, `catalog/` e `system/` com o PHP atual |

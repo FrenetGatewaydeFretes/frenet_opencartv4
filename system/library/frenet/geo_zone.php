@@ -18,7 +18,11 @@ class GeoZone {
 	 * @return bool
 	 */
 	public function contains(int $geo_zone_id, array $address): bool {
-		return $this->hasRows("SELECT 1 FROM `" . $this->prefix . "zone_to_geo_zone` WHERE `geo_zone_id` = '" . $geo_zone_id . "' AND `country_id` = '" . $this->getId($address['country_id'] ?? 0) . "' AND (`zone_id` = '" . $this->getId($address['zone_id'] ?? 0) . "' OR `zone_id` = '0') LIMIT 1");
+		return $this->hasRows(
+			"SELECT 1 FROM `" . $this->prefix . "zone_to_geo_zone` WHERE `geo_zone_id` = '" . $geo_zone_id . "'"
+				. " AND `country_id` = '" . $this->getId($address['country_id'] ?? 0) . "'"
+				. " AND (`zone_id` = '" . $this->getId($address['zone_id'] ?? 0) . "' OR `zone_id` = '0') LIMIT 1"
+		);
 	}
 
 	/**
@@ -29,7 +33,9 @@ class GeoZone {
 	 * @return bool
 	 */
 	public function exists(int $geo_zone_id): bool {
-		return $this->hasRows("SELECT 1 FROM `" . $this->prefix . "geo_zone` WHERE `geo_zone_id` = '" . $geo_zone_id . "' LIMIT 1");
+		return $this->hasRows(
+			"SELECT 1 FROM `" . $this->prefix . "geo_zone` WHERE `geo_zone_id` = '" . $geo_zone_id . "' LIMIT 1"
+		);
 	}
 
 	/**

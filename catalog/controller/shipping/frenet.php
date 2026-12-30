@@ -116,7 +116,7 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Shows the tracking code and link above the products of the order in My account, as the account/order_info/after event.
+	 * Shows the tracking code and link above the order products in My account, as the account/order_info/after event.
 	 *
 	 * @param string               $route
 	 * @param array<string, mixed> $data
@@ -147,7 +147,7 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Removes the tracking code and link of a deleted order, as the event after deleteOrder() of the checkout/order model.
+	 * Removes the tracking code and link of a deleted order, as the event after deleteOrder() of checkout/order.
 	 *
 	 * @param string            $route
 	 * @param array<int, mixed> $args
@@ -163,7 +163,9 @@ class Frenet extends Controller {
 		try {
 			(new TrackingStore($this->db, DB_PREFIX))->save($order_id, '', '');
 		} catch (Throwable $exception) {
-			$this->createLog()->error('Tracking of the deleted order ' . $order_id . ' could not be removed: ' . $exception->getMessage());
+			$this->createLog()->error(
+				'Tracking of the deleted order ' . $order_id . ' could not be removed: ' . $exception->getMessage()
+			);
 		}
 	}
 
@@ -229,7 +231,10 @@ class Frenet extends Controller {
 		try {
 			$json = $this->simulate($log, $config);
 		} catch (Throwable $exception) {
-			$log->error('Simulator quote failed: ' . $exception->getMessage(), ['exception' => $exception::class, 'at' => $exception->getFile() . ':' . $exception->getLine()]);
+			$log->error(
+				'Simulator quote failed: ' . $exception->getMessage(),
+				['exception' => $exception::class, 'at' => $exception->getFile() . ':' . $exception->getLine()]
+			);
 
 			$json = ['error' => ['warning' => $this->language->get('error_unavailable')]];
 		}
@@ -240,7 +245,7 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Rates of the product for the postcode, or the error of each field the buyer must fix, keyed like the cart button errors.
+	 * Rates of the product for the postcode, or the error of each field to fix, keyed like the cart button errors.
 	 *
 	 * @param FrenetLog    $log
 	 * @param FrenetConfig $config
@@ -260,7 +265,9 @@ class Frenet extends Controller {
 		$product_id = (int)($post['product_id'] ?? 0);
 		$quantity = isset($post['quantity']) && is_scalar($post['quantity']) ? (int)$post['quantity'] : 1;
 		$options = isset($post['option']) && is_array($post['option']) ? array_filter($post['option']) : [];
-		$subscription_plan_id = isset($post['subscription_plan_id']) && is_scalar($post['subscription_plan_id']) ? (int)$post['subscription_plan_id'] : 0;
+		$subscription_plan_id = isset($post['subscription_plan_id']) && is_scalar($post['subscription_plan_id'])
+			? (int)$post['subscription_plan_id']
+			: 0;
 
 		if ($quantity < 1) {
 			return ['error' => ['quantity' => $this->language->get('error_simulator_quantity')]];
@@ -282,8 +289,13 @@ class Frenet extends Controller {
 
 		$platform = new Platform(VERSION);
 		$override = $product_info['override']['variant'] ?? [];
-		$options = array_replace($options, $platform->getVariantOptions((array)($product_info['variant'] ?? []), is_array($override) ? $override : []));
-		$cart_product_id = $product_info['master_id'] && !$platform->addsVariantToCart() ? (int)$product_info['master_id'] : (int)$product_info['product_id'];
+		$options = array_replace(
+			$options,
+			$platform->getVariantOptions((array)($product_info['variant'] ?? []), is_array($override) ? $override : [])
+		);
+		$cart_product_id = $product_info['master_id'] && !$platform->addsVariantToCart()
+			? (int)$product_info['master_id']
+			: (int)$product_info['product_id'];
 
 		$errors = $this->getChoiceErrors($product_info, $options, $subscription_plan_id, $cart_product_id);
 
@@ -297,10 +309,15 @@ class Frenet extends Controller {
 			return ['error' => ['quantity' => sprintf($this->language->get('error_simulator_minimum'), $minimum)]];
 		}
 
-		$product = (new SimulatorCart($this->registry, $this->db, DB_PREFIX))->getProduct($cart_product_id, $quantity, $options, $subscription_plan_id);
+		$product = (new SimulatorCart($this->registry, $this->db, DB_PREFIX))
+			->getProduct($cart_product_id, $quantity, $options, $subscription_plan_id);
 
 		if ($product === null) {
-			$log->error('Simulator could not read the product through the cart of the store, which may have been changed by another extension', ['product_id' => $cart_product_id]);
+			$log->error(
+				'Simulator could not read the product through the cart of the store,'
+					. ' which may have been changed by another extension',
+				['product_id' => $cart_product_id]
+			);
 
 			return ['error' => ['warning' => $this->language->get('error_simulator_product')]];
 		}
@@ -345,18 +362,35 @@ class Frenet extends Controller {
 	 *
 	 * @return array<string, string>
 	 */
-	private function getChoiceErrors(array $product_info, array $options, int $subscription_plan_id, int $cart_product_id): array {
+	private function getChoiceErrors(
+		array $product_info,
+		array $options,
+		int $subscription_plan_id,
+		int $cart_product_id
+	): array {
 		$errors = [];
 
-		foreach ($this->model_catalog_product->getOptions((int)($product_info['master_id'] ?: $product_info['product_id'])) as $option) {
+		$option_product_id = (int)($product_info['master_id'] ?: $product_info['product_id']);
+
+		foreach ($this->model_catalog_product->getOptions($option_product_id) as $option) {
 			if ($option['required'] && empty($options[$option['product_option_id']])) {
-				$errors['option_' . $option['product_option_id']] = sprintf($this->language->get('error_simulator_option'), html_entity_decode((string)$option['name'], ENT_QUOTES, 'UTF-8'));
+				$errors['option_' . $option['product_option_id']] = sprintf(
+					$this->language->get('error_simulator_option'),
+					html_entity_decode((string)$option['name'], ENT_QUOTES, 'UTF-8')
+				);
 			}
 		}
 
 		$subscriptions = $this->model_catalog_product->getSubscriptions($cart_product_id);
 
-		if ($subscriptions && !in_array($subscription_plan_id, array_map('intval', array_column($subscriptions, 'subscription_plan_id')), true)) {
+		if (
+			$subscriptions
+			&& !in_array(
+				$subscription_plan_id,
+				array_map('intval', array_column($subscriptions, 'subscription_plan_id')),
+				true
+			)
+		) {
 			$errors['subscription'] = $this->language->get('error_simulator_subscription');
 		}
 
@@ -374,13 +408,17 @@ class Frenet extends Controller {
 		$this->tax->clear();
 		$this->tax->setShippingAddress((int)$address['country_id'], (int)$address['zone_id']);
 
-		if (isset($this->session->data['payment_address']['country_id'], $this->session->data['payment_address']['zone_id'])) {
-			$this->tax->setPaymentAddress((int)$this->session->data['payment_address']['country_id'], (int)$this->session->data['payment_address']['zone_id']);
+		$payment_address = $this->session->data['payment_address'] ?? [];
+		$country_id = (int)$this->config->get('config_country_id');
+		$zone_id = (int)$this->config->get('config_zone_id');
+
+		if (isset($payment_address['country_id'], $payment_address['zone_id'])) {
+			$this->tax->setPaymentAddress((int)$payment_address['country_id'], (int)$payment_address['zone_id']);
 		} elseif ($this->config->get('config_tax_default') == 'payment') {
-			$this->tax->setPaymentAddress((int)$this->config->get('config_country_id'), (int)$this->config->get('config_zone_id'));
+			$this->tax->setPaymentAddress($country_id, $zone_id);
 		}
 
-		$this->tax->setStoreAddress((int)$this->config->get('config_country_id'), (int)$this->config->get('config_zone_id'));
+		$this->tax->setStoreAddress($country_id, $zone_id);
 	}
 
 	/**
@@ -397,7 +435,12 @@ class Frenet extends Controller {
 
 		$this->load->model(self::ROUTE);
 
-		return Postcode::format($this->model_extension_opencartfrenetv4_shipping_frenet->getAddressPostcode((int)$this->customer->getId(), (int)$this->customer->getAddressId()));
+		return Postcode::format(
+			$this->model_extension_opencartfrenetv4_shipping_frenet->getAddressPostcode(
+				(int)$this->customer->getId(),
+				(int)$this->customer->getAddressId()
+			)
+		);
 	}
 
 	/**
@@ -411,7 +454,9 @@ class Frenet extends Controller {
 		try {
 			return (new TrackingStore($this->db, DB_PREFIX))->find($order_id);
 		} catch (Throwable $exception) {
-			$this->createLog()->error('Tracking of order ' . $order_id . ' could not be read: ' . $exception->getMessage());
+			$this->createLog()->error(
+				'Tracking of order ' . $order_id . ' could not be read: ' . $exception->getMessage()
+			);
 
 			return [];
 		}

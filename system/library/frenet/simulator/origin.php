@@ -2,11 +2,11 @@
 namespace Frenet\Simulator;
 
 /**
- * Tells a quote the browser sent from another site, never from the store page, by the Origin and Sec-Fetch-Site headers.
+ * Tells a quote sent by the browser from another site, not the store page, by the Origin and Sec-Fetch-Site headers.
  */
 final class Origin {
 	/**
-	 * Whether the browser says the request comes from a page outside the store, by the hosts of the request and the store.
+	 * Whether the browser says the request comes from a page outside the store, by the request and store hosts.
 	 *
 	 * @param array<string, mixed> $server
 	 * @param array<int, mixed>    $store_urls

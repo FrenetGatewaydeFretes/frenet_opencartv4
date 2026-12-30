@@ -41,7 +41,12 @@ class Cache {
 	public function get(string $key): ?string {
 		$entry = $this->quietly(fn (): mixed => $this->cache->get($key));
 
-		if (!is_array($entry) || !is_string($entry['body'] ?? null) || !is_int($entry['expires'] ?? null) || $entry['expires'] <= time()) {
+		if (
+			!is_array($entry)
+			|| !is_string($entry['body'] ?? null)
+			|| !is_int($entry['expires'] ?? null)
+			|| $entry['expires'] <= time()
+		) {
 			return null;
 		}
 
@@ -49,7 +54,7 @@ class Cache {
 	}
 
 	/**
-	 * Keeps the answer for TTL seconds unless read-only, also in the entry, as the 4.0.2.x file cache returns expired files.
+	 * Keeps the answer for TTL seconds unless read-only, also in the entry: the 4.0.2.x file cache serves expired ones.
 	 *
 	 * @param string $key
 	 * @param string $body

@@ -41,7 +41,7 @@ class Client {
 	}
 
 	/**
-	 * Sends the POST requests at the same time, each with its own time limit, so they take about as long as the slowest.
+	 * Sends the POST requests at once, each with its own time limit, so they take about as long as the slowest.
 	 *
 	 * @param string                    $url
 	 * @param array<int|string, string> $bodies
@@ -80,7 +80,10 @@ class Client {
 			} elseif ($code !== CURLE_OK) {
 				$answers[$key] = new Exception($this->getError($handle, $code), $code);
 			} else {
-				$answers[$key] = new Response(curl_getinfo($handle, CURLINFO_RESPONSE_CODE), (string)curl_multi_getcontent($handle));
+				$answers[$key] = new Response(
+					curl_getinfo($handle, CURLINFO_RESPONSE_CODE),
+					(string)curl_multi_getcontent($handle)
+				);
 			}
 
 			curl_multi_remove_handle($multi, $handle);
@@ -145,7 +148,7 @@ class Client {
 	}
 
 	/**
-	 * Options of one request, waiting to share an HTTP/2 connection so the requests sent together open a single connection.
+	 * Options of one request, waiting to share an HTTP/2 connection so requests sent together open a single one.
 	 *
 	 * @param string                $body
 	 * @param array<string, string> $headers

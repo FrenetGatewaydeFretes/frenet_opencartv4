@@ -2,13 +2,13 @@
 namespace Frenet;
 
 /**
- * Virtual products fee of a cart: the fixed fee of the settings, charged once when the cart has a product that is not shipped.
+ * Fee of a cart for virtual products: the fixed fee of the settings, charged once when a product is not shipped.
  */
 final class VirtualFee {
 	public function __construct(private Config $config) {}
 
 	/**
-	 * Fee charged on the cart: 0 when the fee is off, no product is virtual or shipped products go without a Frenet rate.
+	 * Fee charged on the cart: 0 when the fee is off, no product is virtual or shipped products have no Frenet rate.
 	 *
 	 * @param array<int|string, array<string, mixed>> $products
 	 * @param mixed                                   $shipping_method
@@ -30,7 +30,7 @@ final class VirtualFee {
 	}
 
 	/**
-	 * Name of the fee shown to the buyer: the one of the settings, or the default of the store language when it is blank.
+	 * Name of the fee shown to the buyer: the one of the settings, or the store language default when it is blank.
 	 *
 	 * @param string $default
 	 *
@@ -63,7 +63,7 @@ final class VirtualFee {
 	}
 
 	/**
-	 * Whether the shipping method of the session, an array since OpenCart 4.0.2.0 and its code before, is a Frenet rate.
+	 * Whether the shipping method of the session, an array since 4.0.2.0 and its code before, is a Frenet rate.
 	 *
 	 * @param mixed $shipping_method
 	 *

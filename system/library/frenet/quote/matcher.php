@@ -2,7 +2,7 @@
 namespace Frenet\Quote;
 
 /**
- * Merges the quote of the whole cart with the quotes of its packages: Correios summed per package, other carriers whole.
+ * Merges the quote of the whole cart with the quotes of its packages: Correios summed per package, others whole.
  */
 final class Matcher {
 	/**
@@ -16,7 +16,7 @@ final class Matcher {
 	public const FULL = 'full';
 
 	/**
-	 * Correios summed across the packages that all quoted them, then the other carriers of the whole cart, as in Magento 2.
+	 * Correios summed over the packages that all quoted them, then the carriers of the whole cart, as in Magento 2.
 	 *
 	 * @param array<int|string, Result|UnavailableException> $results
 	 *
@@ -52,7 +52,15 @@ final class Matcher {
 				}
 
 				$code = $service->getCode();
-				$total = $totals[$code] ?? ['code' => $code, 'description' => '', 'carrier' => '', 'price' => 0.0, 'delivery_time' => 0, 'packages' => [], 'messages' => []];
+				$total = $totals[$code] ?? [
+					'code'          => $code,
+					'description'   => '',
+					'carrier'       => '',
+					'price'         => 0.0,
+					'delivery_time' => 0,
+					'packages'      => [],
+					'messages'      => []
+				];
 				$total['description'] = $service->getDescription();
 				$total['carrier'] = $service->getCarrier();
 				$total['price'] += $service->getPrice();
@@ -73,7 +81,14 @@ final class Matcher {
 
 		foreach ($totals as $total) {
 			if (count($total['packages']) === count($results)) {
-				$services[] = new Service($total['code'], $total['description'], round($total['price'], 2), $total['delivery_time'], $total['carrier'], implode('; ', $total['messages']));
+				$services[] = new Service(
+					$total['code'],
+					$total['description'],
+					round($total['price'], 2),
+					$total['delivery_time'],
+					$total['carrier'],
+					implode('; ', $total['messages'])
+				);
 			}
 		}
 

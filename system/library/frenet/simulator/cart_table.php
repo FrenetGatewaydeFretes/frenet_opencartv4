@@ -21,7 +21,14 @@ final class CartTable {
 	 * @param array<int|string, mixed> $options
 	 * @param int                      $subscription_plan_id
 	 */
-	public function __construct(private DB $db, private string $prefix, int $product_id, int $quantity, array $options, int $subscription_plan_id) {
+	public function __construct(
+		private DB $db,
+		private string $prefix,
+		int $product_id,
+		int $quantity,
+		array $options,
+		int $subscription_plan_id
+	) {
 		$this->row = [
 			'cart_id'              => 0,
 			'api_id'               => 0,
@@ -39,7 +46,7 @@ final class CartTable {
 	}
 
 	/**
-	 * Answers the cart table with the page product, ignores every change to it and runs any other query on the store database.
+	 * Answers the cart table with the page product, ignores changes to it and runs other queries on the store database.
 	 *
 	 * @param string $sql
 	 *

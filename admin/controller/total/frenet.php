@@ -5,7 +5,7 @@ use Frenet\Platform;
 use Opencart\System\Engine\Controller;
 
 /**
- * Frenet order total: charges the virtual products fee on carts without shipped products; the fee itself is set in Frenet.
+ * Frenet order total: charges the virtual products fee on carts without shipped products; the fee is set in Frenet.
  */
 class Frenet extends Controller {
 	/**
@@ -34,7 +34,10 @@ class Frenet extends Controller {
 
 		$data['breadcrumbs'] = [
 			['text' => $this->language->get('text_home'), 'href' => $this->url->link('common/dashboard', $user_token)],
-			['text' => $this->language->get('text_extension'), 'href' => $this->url->link('marketplace/extension', $user_token . '&type=total')],
+			[
+				'text' => $this->language->get('text_extension'),
+				'href' => $this->url->link('marketplace/extension', $user_token . '&type=total')
+			],
 			['text' => $this->language->get('heading_title'), 'href' => $this->url->link(self::ROUTE, $user_token)]
 		];
 

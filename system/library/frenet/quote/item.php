@@ -5,7 +5,16 @@ namespace Frenet\Quote;
  * Cart line sent to the Frenet API: unit weight in kg, measures in cm, quantity, SKU, categories and unit price.
  */
 class Item {
-	public function __construct(private float $weight, private float $length, private float $height, private float $width, private int $quantity, private string $sku, private string $category, private float $value = 0.0) {}
+	public function __construct(
+		private float $weight,
+		private float $length,
+		private float $height,
+		private float $width,
+		private int $quantity,
+		private string $sku,
+		private string $category,
+		private float $value = 0.0
+	) {}
 
 	/**
 	 * Weight of one unit in kilograms.
