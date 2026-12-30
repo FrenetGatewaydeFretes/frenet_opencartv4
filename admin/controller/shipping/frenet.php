@@ -8,13 +8,16 @@ use Frenet\Permission;
 use Frenet\Platform;
 use Frenet\Postcode;
 use Frenet\Simulator\RateLimit;
+use Frenet\Tracking;
+use Frenet\Tracking\Store as TrackingStore;
 use Frenet\UnitClass;
 use Opencart\System\Engine\Controller;
+use Opencart\System\Library\Language;
 use Opencart\System\Library\Log as CoreLog;
 use Throwable;
 
 /**
- * Frenet shipping settings: the form, its AJAX save, the move of the settings of version 1.0.0 and the simulator event.
+ * Frenet shipping settings, the move of the 1.0.0 settings, the events of the module and the tracking panel of the order.
  */
 class Frenet extends Controller {
 	/**
@@ -30,17 +33,27 @@ class Frenet extends Controller {
 	/**
 	 * @var string
 	 */
-	private const EVENT_CODE = 'frenet_simulator';
+	private const ORDER_ROUTE = 'sale/order';
 
 	/**
 	 * @var string
 	 */
-	private const EVENT_TRIGGER = 'catalog/view/product/product/after';
+	private const HISTORY_MARKER = 'fa-comment"></i>';
 
 	/**
 	 * @var string
 	 */
-	private const EVENT_DESCRIPTION = 'Frenet shipping simulator on the product page';
+	private const CARD_START = '<div class="card mb-3">';
+
+	/**
+	 * @var string
+	 */
+	private const TRACKING_FIELD = 'frenet_tracking';
+
+	/**
+	 * @var array<int, string>
+	 */
+	private const LANGUAGE_FALLBACK = ['en-gb'];
 
 	/**
 	 * @var string
@@ -116,7 +129,7 @@ class Frenet extends Controller {
 		$data['migrated'] = $can_modify && $this->migrateLegacySettings();
 
 		if ($can_modify) {
-			$this->installSimulator();
+			$this->installFeatures();
 		}
 
 		$user_token = 'user_token=' . $this->session->data['user_token'];
@@ -278,18 +291,18 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Registers the simulator event and creates the table of its limit, when Frenet is installed.
+	 * Registers the events of the module and creates its tables, when Frenet is installed.
 	 *
 	 * @return void
 	 */
 	public function install(): void {
 		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
 
-		$this->installSimulator();
+		$this->installFeatures();
 	}
 
 	/**
-	 * Removes the simulator event, the table of its limit and the Frenet order total, when Frenet is uninstalled.
+	 * Removes the events, the tables and the Frenet order total of the module, when Frenet is uninstalled.
 	 *
 	 * @return void
 	 */
@@ -298,7 +311,9 @@ class Frenet extends Controller {
 
 		$this->load->model('setting/event');
 
-		$this->model_setting_event->deleteEventByCode(self::EVENT_CODE);
+		foreach (array_keys($this->getEvents(new Platform(VERSION))) as $code) {
+			$this->model_setting_event->deleteEventByCode($code);
+		}
 
 		$this->load->model('setting/extension');
 
@@ -309,8 +324,150 @@ class Frenet extends Controller {
 		try {
 			RateLimit::dropTable($this->db, DB_PREFIX);
 		} catch (Throwable $exception) {
-			(new FrenetLog(new CoreLog(FrenetLog::FILENAME), false))->error('Simulator limit table could not be removed: ' . $exception->getMessage());
+			$this->createLog()->error('Simulator limit table could not be removed: ' . $exception->getMessage());
 		}
+
+		try {
+			TrackingStore::dropTable($this->db, DB_PREFIX);
+		} catch (Throwable $exception) {
+			$this->createLog()->error('Tracking table could not be removed: ' . $exception->getMessage());
+		}
+	}
+
+	/**
+	 * Adds the saved tracking code and link to the order, as the event after getOrder() of the sale/order model.
+	 *
+	 * @param string            $route
+	 * @param array<int, mixed> $args
+	 * @param mixed             $output
+	 *
+	 * @return void
+	 */
+	public function addTrackingToOrder(string &$route, array &$args, mixed &$output): void {
+		if (!is_array($output) || !$output) {
+			return;
+		}
+
+		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
+
+		$output = Tracking::addTo($output, $this->findTracking(is_numeric($args[0] ?? null) ? (int)$args[0] : 0));
+	}
+
+	/**
+	 * Removes the tracking code and link of a deleted order, as the event after deleteOrder() of the sale/order model.
+	 *
+	 * @param string            $route
+	 * @param array<int, mixed> $args
+	 * @param mixed             $output
+	 *
+	 * @return void
+	 */
+	public function deleteTracking(string &$route, array &$args, mixed &$output): void {
+		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
+
+		$order_id = is_numeric($args[0] ?? null) ? (int)$args[0] : 0;
+
+		try {
+			$this->createTrackingStore()->save($order_id, '', '');
+		} catch (Throwable $exception) {
+			$this->createLog()->error('Tracking of the deleted order ' . $order_id . ' could not be removed: ' . $exception->getMessage());
+		}
+	}
+
+	/**
+	 * Adds the Frenet tracking panel to an order with shipping or a saved code, as the event after the sale/order_info view.
+	 *
+	 * @param string               $route
+	 * @param array<string, mixed> $data
+	 * @param string               $output
+	 *
+	 * @return void
+	 */
+	public function addTrackingPanel(string &$route, array &$data, string &$output): void {
+		$order_id = is_numeric($data['order_id'] ?? null) ? (int)$data['order_id'] : 0;
+		$marker = $order_id ? strpos($output, self::HISTORY_MARKER) : false;
+		$position = $marker !== false ? strrpos(substr($output, 0, $marker), self::CARD_START) : false;
+
+		if ($position === false) {
+			return;
+		}
+
+		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
+
+		$this->load->model(self::ORDER_ROUTE);
+
+		$order_info = $this->model_sale_order->getOrder($order_id);
+		$tracking = $this->findTracking($order_id);
+
+		if (!$order_info || (!Tracking::hasShipping($order_info) && !$tracking)) {
+			return;
+		}
+
+		$output = substr_replace($output, $this->renderTrackingPanel($order_id, $tracking, $order_info), $position, 0);
+	}
+
+	/**
+	 * Saves the tracking code and link posted by the panel, as the event after the sale/order history route.
+	 *
+	 * @param string            $route
+	 * @param array<int, mixed> $args
+	 * @param mixed             $output
+	 *
+	 * @return void
+	 */
+	public function saveTracking(string &$route, array &$args, mixed &$output): void {
+		if (!isset($this->request->post[self::TRACKING_FIELD])) {
+			return;
+		}
+
+		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
+
+		$this->load->language(self::ROUTE);
+
+		$order_id = is_numeric($this->request->get['order_id'] ?? null) ? (int)$this->request->get['order_id'] : 0;
+		$code = Tracking::fromPost($this->request->post[Tracking::CODE] ?? '');
+		$url = Tracking::fromPost($this->request->post[Tracking::URL] ?? '');
+
+		$json = [];
+
+		if (($this->request->server['REQUEST_METHOD'] ?? '') !== 'POST' || !$this->user->hasPermission('modify', self::ORDER_ROUTE)) {
+			$json['error']['warning'] = $this->language->get('error_tracking_permission');
+		}
+
+		$this->load->model(self::ORDER_ROUTE);
+
+		$order_info = $json ? [] : $this->model_sale_order->getOrder($order_id);
+
+		if (!$json && !$order_info) {
+			$json['error']['warning'] = $this->language->get('error_tracking_order');
+		}
+
+		foreach ($json ? [] : Tracking::validate($code, $url) as $field => $key) {
+			$json['error'][$field] = sprintf($this->language->get($key), $field === 'code' ? Tracking::CODE_MAX_LENGTH : Tracking::URL_MAX_LENGTH);
+		}
+
+		if (!$json) {
+			try {
+				$this->createTrackingStore()->save($order_id, $code, $url);
+
+				$json = [
+					'success'         => $this->language->get($code !== '' ? 'text_tracking_saved' : 'text_tracking_removed'),
+					'comment'         => $this->getTrackingComment($code, $url, (string)($order_info['language_code'] ?? '')),
+					'order_status_id' => (int)($order_info['order_status_id'] ?? 0)
+				];
+			} catch (Throwable $exception) {
+				$this->createLog()->error('Tracking of order ' . $order_id . ' could not be saved: ' . $exception->getMessage());
+
+				$json['error']['warning'] = $this->language->get('error_tracking_save');
+			}
+		}
+
+		if (isset($json['error']) && !isset($json['error']['warning'])) {
+			$json['error']['warning'] = $this->language->get('error_tracking_warning');
+		}
+
+		$this->response->addHeader('Content-Type: application/json');
+		$this->response->setOutput((string)json_encode($json));
 	}
 
 	/**
@@ -470,28 +627,187 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Registers the simulator event with the route separator of this release and creates the table of the limit per IP.
+	 * Registers the events of the module with the separators of this release and creates its tables.
 	 *
 	 * @return void
 	 */
-	private function installSimulator(): void {
+	private function installFeatures(): void {
 		$platform = new Platform(VERSION);
-		$action = $platform->getEventAction(self::ROUTE, 'addSimulator');
 
 		$this->load->model('setting/event');
 
-		$event = $this->model_setting_event->getEventByCode(self::EVENT_CODE);
+		foreach ($this->getEvents($platform) as $code => [$description, $trigger, $method]) {
+			$action = $platform->getEventAction(self::ROUTE, $method);
+			$event = $this->model_setting_event->getEventByCode($code);
 
-		if (!$event || $event['trigger'] !== self::EVENT_TRIGGER || $event['action'] !== $action) {
-			$this->model_setting_event->deleteEventByCode(self::EVENT_CODE);
-			$this->model_setting_event->addEvent(...$platform->getEventArguments(self::EVENT_CODE, self::EVENT_DESCRIPTION, self::EVENT_TRIGGER, $action));
+			if (!$event || $event['trigger'] !== $trigger || $event['action'] !== $action) {
+				$this->model_setting_event->deleteEventByCode($code);
+				$this->model_setting_event->addEvent(...$platform->getEventArguments($code, $description, $trigger, $action));
+			}
 		}
 
 		try {
 			RateLimit::createTable($this->db, DB_PREFIX);
 		} catch (Throwable $exception) {
-			(new FrenetLog(new CoreLog(FrenetLog::FILENAME), false))->error('Simulator limit table could not be created, the simulator quotes without the limit until it can: ' . $exception->getMessage());
+			$this->createLog()->error('Simulator limit table could not be created, the simulator quotes without the limit until it can: ' . $exception->getMessage());
 		}
+
+		try {
+			TrackingStore::createTable($this->db, DB_PREFIX);
+		} catch (Throwable $exception) {
+			$this->createLog()->error('Tracking table could not be created, it is created when a tracking code is saved: ' . $exception->getMessage());
+		}
+	}
+
+	/**
+	 * Events of the module by code: description, trigger with the separators of the release and method of the controller.
+	 *
+	 * @param Platform $platform
+	 *
+	 * @return array<string, array{string, string, string}>
+	 */
+	private function getEvents(Platform $platform): array {
+		return [
+			'frenet_simulator'             => ['Frenet shipping simulator on the product page', 'catalog/view/product/product/after', 'addSimulator'],
+			'frenet_tracking_order'        => ['Frenet tracking code in the order data of the store', $platform->getModelTrigger('catalog', 'checkout/order', 'getOrder', 'after'), 'addTrackingToOrder'],
+			'frenet_tracking_account'      => ['Frenet tracking code in the order of My account', 'catalog/view/account/order_info/after', 'addTrackingInfo'],
+			'frenet_tracking_delete'       => ['Frenet tracking code removed with an order deleted by the store', $platform->getModelTrigger('catalog', 'checkout/order', 'deleteOrder', 'after'), 'deleteTracking'],
+			'frenet_tracking_admin_order'  => ['Frenet tracking code in the order data of the admin', $platform->getModelTrigger('admin', self::ORDER_ROUTE, 'getOrder', 'after'), 'addTrackingToOrder'],
+			'frenet_tracking_admin_delete' => ['Frenet tracking code removed with an order deleted by the admin', $platform->getModelTrigger('admin', self::ORDER_ROUTE, 'deleteOrder', 'after'), 'deleteTracking'],
+			'frenet_tracking_admin_panel'  => ['Frenet tracking panel on the order of the admin', 'admin/view/sale/order_info/after', 'addTrackingPanel'],
+			'frenet_tracking_admin_save'   => ['Frenet tracking code saved from the order of the admin', $platform->getControllerTrigger('admin', self::ORDER_ROUTE, 'history', 'after'), 'saveTracking']
+		];
+	}
+
+	/**
+	 * Frenet tracking panel of the order, with the routes it posts to and the fields blocked without the modify permission.
+	 *
+	 * @param int                   $order_id
+	 * @param array<string, string> $tracking
+	 * @param array<string, mixed>  $order_info
+	 *
+	 * @return string
+	 */
+	private function renderTrackingPanel(int $order_id, array $tracking, array $order_info): string {
+		$this->load->language(self::ROUTE);
+
+		$platform = new Platform(VERSION);
+		$order = 'user_token=' . (string)($this->session->data['user_token'] ?? '') . '&order_id=' . $order_id;
+		$store_id = is_numeric($order_info['store_id'] ?? null) ? (int)$order_info['store_id'] : 0;
+
+		[$call_route, $call_query] = $platform->getHistoryCall($store_id, (string)($order_info['language_code'] ?? ''), (string)($order_info['currency_code'] ?? ''));
+
+		$data['frenet_tracking_code'] = $tracking[Tracking::CODE] ?? '';
+		$data['frenet_tracking_url'] = $tracking[Tracking::URL] ?? '';
+		$data['tracking_code_max_length'] = Tracking::CODE_MAX_LENGTH;
+		$data['tracking_url_max_length'] = Tracking::URL_MAX_LENGTH;
+		$data['tracking_field'] = self::TRACKING_FIELD;
+		$data['tracking_can_modify'] = $this->user->hasPermission('modify', self::ORDER_ROUTE);
+		$data['tracking_order_id'] = $order_id;
+		$data['tracking_history'] = $this->getLink($platform->getEventAction(self::ORDER_ROUTE, 'history'), $order);
+		$data['tracking_call'] = $this->getLink($call_route, $order . '&' . $call_query);
+
+		return $this->load->view(self::ROUTE . '_tracking', $data);
+	}
+
+	/**
+	 * Comment of the order history for the saved code and link, or for their removal, in the language of the order.
+	 *
+	 * @param string $code
+	 * @param string $url
+	 * @param string $language_code
+	 *
+	 * @return string
+	 */
+	private function getTrackingComment(string $code, string $url, string $language_code): string {
+		$language = $this->getOrderLanguage($language_code);
+
+		if ($code === '') {
+			return $language->get('text_tracking_comment_removed');
+		}
+
+		$comment = sprintf($language->get('text_tracking_comment'), $code);
+
+		if ($url !== '') {
+			$comment .= "\n" . sprintf($language->get('text_tracking_comment_url'), $url);
+		}
+
+		return $comment;
+	}
+
+	/**
+	 * Texts of the module in the language of the order, else in English when the module has no file for that language.
+	 *
+	 * @param string $language_code
+	 *
+	 * @return Language
+	 */
+	private function getOrderLanguage(string $language_code): Language {
+		$language = new Language('en-gb');
+
+		foreach (array_unique(array_merge([$language_code], self::LANGUAGE_FALLBACK)) as $code) {
+			if (!preg_match('/^[a-z]{2}(-[a-z]{2})?$/', $code)) {
+				continue;
+			}
+
+			$language = new Language($code);
+			$language->addPath(DIR_LANGUAGE);
+			$language->addPath('extension/' . self::EXTENSION, DIR_EXTENSION . self::EXTENSION . '/admin/language/');
+			$language->load(self::ROUTE);
+
+			if ($language->get('text_tracking_comment') !== 'text_tracking_comment') {
+				break;
+			}
+		}
+
+		return $language;
+	}
+
+	/**
+	 * Saved code and link of the order, empty when they cannot be read, so the order screens keep working.
+	 *
+	 * @param int $order_id
+	 *
+	 * @return array<string, string>
+	 */
+	private function findTracking(int $order_id): array {
+		try {
+			return $this->createTrackingStore()->find($order_id);
+		} catch (Throwable $exception) {
+			$this->createLog()->error('Tracking of order ' . $order_id . ' could not be read: ' . $exception->getMessage());
+
+			return [];
+		}
+	}
+
+	/**
+	 * Admin link with plain ampersands, for the attributes the panel reads in JavaScript.
+	 *
+	 * @param string $route
+	 * @param string $query
+	 *
+	 * @return string
+	 */
+	private function getLink(string $route, string $query): string {
+		return str_replace('&amp;', '&', $this->url->link($route, $query));
+	}
+
+	/**
+	 * Store of the tracking code and link of the orders.
+	 *
+	 * @return TrackingStore
+	 */
+	private function createTrackingStore(): TrackingStore {
+		return new TrackingStore($this->db, DB_PREFIX);
+	}
+
+	/**
+	 * Log of the module, with the debug messages only when the debug setting is on.
+	 *
+	 * @return FrenetLog
+	 */
+	private function createLog(): FrenetLog {
+		return new FrenetLog(new CoreLog(FrenetLog::FILENAME), (new FrenetConfig($this->config))->isDebug());
 	}
 
 	/**
