@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <ruleset name="Frenet OpenCart 4">
-    <description>Keeps the extension runnable on every PHP version OpenCart 4 stores use, from 8.0 to 8.5.</description>
+    <description>Keeps the extension runnable on every PHP version OpenCart 4 stores use, from 8.0 to 8.5, with lines up to 120 columns.</description>
 
     <file>system/library/frenet</file>
     <file>admin/controller/shipping/frenet.php</file>
@@ -11,7 +11,15 @@
     <arg name="extensions" value="php"/>
     <arg name="colors"/>
     <arg value="sp"/>
+    <arg name="tab-width" value="4"/>
 
     <config name="testVersion" value="8.0-"/>
     <rule ref="PHPCompatibility"/>
+
+    <rule ref="Generic.Files.LineLength">
+        <properties>
+            <property name="lineLimit" value="120"/>
+            <property name="absoluteLineLimit" value="120"/>
+        </properties>
+    </rule>
 </ruleset>

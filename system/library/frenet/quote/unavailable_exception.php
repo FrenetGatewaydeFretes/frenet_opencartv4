@@ -2,6 +2,6 @@
 namespace Frenet\Quote;
 
 /**
- * Quote that could not be obtained after every attempt, or that the Frenet API refused; the buyer sees only that Frenet is unavailable.
+ * Quote not obtained after every attempt or refused by the Frenet API; the buyer sees only that Frenet is unavailable.
  */
 class UnavailableException extends Exception {}

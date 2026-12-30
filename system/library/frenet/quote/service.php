@@ -5,7 +5,14 @@ namespace Frenet\Quote;
  * Shipping service offered in a quote, with the price and the delivery time the Frenet API returned.
  */
 class Service {
-	public function __construct(private string $code, private string $description, private float $price, private int $delivery_time, private string $carrier = '', private string $message = '') {}
+	public function __construct(
+		private string $code,
+		private string $description,
+		private float $price,
+		private int $delivery_time,
+		private string $carrier = '',
+		private string $message = ''
+	) {}
 
 	/**
 	 * Code of the service in the Frenet API, unique within a quote.
@@ -62,7 +69,7 @@ class Service {
 	}
 
 	/**
-	 * Name shown at checkout: the template with %s for the service and %d for the days, then the API message in parentheses.
+	 * Name shown at checkout: template with %s for the service, %d for the days, and the API message in parentheses.
 	 *
 	 * @param string $template
 	 * @param int    $additional_days
@@ -72,13 +79,15 @@ class Service {
 	public function getTitle(string $template, int $additional_days): string {
 		$description = self::escape($this->description);
 		$days = $this->delivery_time + max(0, $additional_days);
-		$title = $template === '' || $days < 1 ? $description : strtr($template, ['%s' => $description, '%d' => (string)$days]);
+		$title = $template === '' || $days < 1
+			? $description
+			: strtr($template, ['%s' => $description, '%d' => (string)$days]);
 
 		return $this->message !== '' ? $title . ' (' . self::escape($this->message) . ')' : $title;
 	}
 
 	/**
-	 * Escapes text of the Frenet API as OpenCart escapes request data, since the core templates print rate names as HTML.
+	 * Escapes text of the Frenet API as OpenCart escapes request data, since core templates print rate names as HTML.
 	 *
 	 * @param string $text
 	 *

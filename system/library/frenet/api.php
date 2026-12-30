@@ -13,7 +13,7 @@ use Frenet\Quote\UnavailableException;
 use Throwable;
 
 /**
- * Quotes through the Frenet REST API over HTTPS or the cache, retrying failures within the time limit and logging the reason of each one.
+ * Quotes through the Frenet REST API over HTTPS or the cache, retrying failures in the time limit, logging each reason.
  */
 class Api {
 	/**
@@ -31,7 +31,16 @@ class Api {
 	 */
 	private int $sent = 0;
 
-	public function __construct(private Client $client, private Cache $cache, private Log $log, private string $token, private string $opencart_version, private int $timeout, private int $attempts, private string $quote_url = self::QUOTE_URL) {}
+	public function __construct(
+		private Client $client,
+		private Cache $cache,
+		private Log $log,
+		private string $token,
+		private string $opencart_version,
+		private int $timeout,
+		private int $attempts,
+		private string $quote_url = self::QUOTE_URL
+	) {}
 
 	/**
 	 * Services for the request from the cache or the API, retrying timeouts, 408, 429, 5xx and unreadable answers only.
@@ -73,7 +82,9 @@ class Api {
 			$body = json_encode($payload);
 
 			if ($body === false) {
-				$results[$index] = new UnavailableException('Could not encode the quote request: ' . json_last_error_msg());
+				$results[$index] = new UnavailableException(
+					'Could not encode the quote request: ' . json_last_error_msg()
+				);
 
 				continue;
 			}
@@ -90,14 +101,24 @@ class Api {
 			$cached = $this->readCache($keys[$index]);
 
 			if ($cached !== null) {
-				$this->log->debug('Quote served from the cache', $this->label(['key' => $keys[$index], 'body' => $payload], $requests, $index));
+				$this->log->debug(
+					'Quote served from the cache',
+					$this->label(['key' => $keys[$index], 'body' => $payload], $requests, $index)
+				);
 				$results[$index] = $cached;
 
 				continue;
 			}
 
 			$bodies[$index] = $body;
-			$this->log->debug('Quote request', $this->label(['url' => $this->quote_url, 'headers' => $headers, 'body' => $payload], $requests, $index));
+			$this->log->debug(
+				'Quote request',
+				$this->label(
+					['url' => $this->quote_url, 'headers' => $headers, 'body' => $payload],
+					$requests,
+					$index
+				)
+			);
 		}
 
 		$errors = [];
@@ -119,10 +140,24 @@ class Api {
 					continue;
 				}
 
-				$this->log->debug('Quote response', $this->label(['attempt' => $attempt, 'status' => $answer->getStatusCode(), 'body' => $answer->getBody()], $requests, $index));
+				$this->log->debug(
+					'Quote response',
+					$this->label(
+						[
+							'attempt' => $attempt,
+							'status'  => $answer->getStatusCode(),
+							'body'    => $answer->getBody()
+						],
+						$requests,
+						$index
+					)
+				);
 
 				if ($answer->isRefused()) {
-					$results[$index] = new UnavailableException('The Frenet API refused the quote with ' . $this->describe($answer) . ' (not retried)', $answer->getStatusCode());
+					$results[$index] = new UnavailableException(
+						'The Frenet API refused the quote with ' . $this->describe($answer) . ' (not retried)',
+						$answer->getStatusCode()
+					);
 					unset($bodies[$index]);
 
 					continue;
@@ -154,7 +189,10 @@ class Api {
 		}
 
 		foreach (array_keys($bodies) as $index) {
-			$results[$index] = new UnavailableException('The Frenet API gave no usable answer after ' . $attempts . ' attempt(s). Last error: ' . ($errors[$index] ?? ''));
+			$results[$index] = new UnavailableException(
+				'The Frenet API gave no usable answer after ' . $attempts . ' attempt(s). Last error: '
+					. ($errors[$index] ?? '')
+			);
 		}
 
 		foreach ($copies as $index => $owner) {
@@ -171,7 +209,7 @@ class Api {
 	}
 
 	/**
-	 * Requests sent to the Frenet API so far, retries included and answers from the cache or repeated requests left out.
+	 * Requests sent to the Frenet API so far, retries included, cached answers and repeated requests left out.
 	 *
 	 * @return int
 	 */
@@ -201,8 +239,9 @@ class Api {
 		return [
 			'Accept'       => 'application/json',
 			'Content-Type' => 'application/json',
-			'User-Agent'   => 'Frenet-' . Request::PLATFORM_NAME . '/' . Module::VERSION . ' (OpenCart ' . $this->opencart_version . ')',
-			'token'        => $this->token
+			'User-Agent'   => 'Frenet-' . Request::PLATFORM_NAME . '/' . Module::VERSION
+				. ' (OpenCart ' . $this->opencart_version . ')',
+			'token' => $this->token
 		];
 	}
 

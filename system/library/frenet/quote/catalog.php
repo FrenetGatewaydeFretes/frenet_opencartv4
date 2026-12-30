@@ -17,7 +17,13 @@ class Catalog {
 	 */
 	private const SKU_CODE = 'SKU';
 
-	public function __construct(private DB $db, private string $prefix, private int $language_id, private int $store_id, private bool $sku_in_product_code) {}
+	public function __construct(
+		private DB $db,
+		private string $prefix,
+		private int $language_id,
+		private int $store_id,
+		private bool $sku_in_product_code
+	) {}
 
 	/**
 	 * SKU, or the model when the product has none, and the names of the enabled categories of this store joined by |.
@@ -35,16 +41,26 @@ class Catalog {
 
 		$products = [];
 
-		foreach ($this->getRows("SELECT `product_id`, `model`" . ($this->sku_in_product_code ? "" : ", `sku`") . " FROM `" . $this->prefix . "product` WHERE `product_id` IN (" . $ids . ")") as $row) {
+		$product_query = "SELECT `product_id`, `model`" . ($this->sku_in_product_code ? "" : ", `sku`")
+			. " FROM `" . $this->prefix . "product` WHERE `product_id` IN (" . $ids . ")";
+
+		foreach ($this->getRows($product_query) as $row) {
 			$sku = $this->decode($row['sku'] ?? '');
 
-			$products[$this->getId($row)] = ['sku' => $sku !== '' ? $sku : $this->decode($row['model'] ?? ''), 'categories' => []];
+			$products[$this->getId($row)] = [
+				'sku'        => $sku !== '' ? $sku : $this->decode($row['model'] ?? ''),
+				'categories' => []
+			];
 		}
 
 		if ($this->sku_in_product_code) {
 			$coded = [];
 
-			foreach ($this->getRows("SELECT `product_id`, `value` FROM `" . $this->prefix . "product_code` WHERE UPPER(`code`) = '" . self::SKU_CODE . "' AND `product_id` IN (" . $ids . ") ORDER BY `product_code_id`") as $row) {
+			$code_query = "SELECT `product_id`, `value` FROM `" . $this->prefix . "product_code`"
+				. " WHERE UPPER(`code`) = '" . self::SKU_CODE . "' AND `product_id` IN (" . $ids . ")"
+				. " ORDER BY `product_code_id`";
+
+			foreach ($this->getRows($code_query) as $row) {
 				$product_id = $this->getId($row);
 				$value = $this->decode($row['value'] ?? '');
 
@@ -55,18 +71,34 @@ class Catalog {
 			}
 		}
 
-		foreach ($this->getRows("SELECT `p2c`.`product_id`, `cd`.`name` FROM `" . $this->prefix . "product_to_category` `p2c` INNER JOIN `" . $this->prefix . "category` `c` ON (`c`.`category_id` = `p2c`.`category_id` AND `c`.`status` = '1') INNER JOIN `" . $this->prefix . "category_to_store` `c2s` ON (`c2s`.`category_id` = `p2c`.`category_id` AND `c2s`.`store_id` = '" . $this->store_id . "') INNER JOIN `" . $this->prefix . "category_description` `cd` ON (`cd`.`category_id` = `p2c`.`category_id` AND `cd`.`language_id` = '" . $this->language_id . "') WHERE `p2c`.`product_id` IN (" . $ids . ") ORDER BY `cd`.`name`") as $row) {
+		$category_query = "SELECT `p2c`.`product_id`, `cd`.`name` FROM `" . $this->prefix . "product_to_category` `p2c`"
+			. " INNER JOIN `" . $this->prefix . "category` `c`"
+			. " ON (`c`.`category_id` = `p2c`.`category_id` AND `c`.`status` = '1')"
+			. " INNER JOIN `" . $this->prefix . "category_to_store` `c2s`"
+			. " ON (`c2s`.`category_id` = `p2c`.`category_id` AND `c2s`.`store_id` = '" . $this->store_id . "')"
+			. " INNER JOIN `" . $this->prefix . "category_description` `cd`"
+			. " ON (`cd`.`category_id` = `p2c`.`category_id` AND `cd`.`language_id` = '" . $this->language_id . "')"
+			. " WHERE `p2c`.`product_id` IN (" . $ids . ") ORDER BY `cd`.`name`";
+
+		foreach ($this->getRows($category_query) as $row) {
 			$product_id = $this->getId($row);
 
 			if (isset($products[$product_id])) {
-				$products[$product_id]['categories'][] = str_replace(self::CATEGORY_SEPARATOR, '/', $this->decode($row['name'] ?? ''));
+				$products[$product_id]['categories'][] = str_replace(
+					self::CATEGORY_SEPARATOR,
+					'/',
+					$this->decode($row['name'] ?? '')
+				);
 			}
 		}
 
 		$details = [];
 
 		foreach ($products as $product_id => $product) {
-			$details[$product_id] = ['sku' => $product['sku'], 'category' => implode(self::CATEGORY_SEPARATOR, $product['categories'])];
+			$details[$product_id] = [
+				'sku'      => $product['sku'],
+				'category' => implode(self::CATEGORY_SEPARATOR, $product['categories'])
+			];
 		}
 
 		return $details;

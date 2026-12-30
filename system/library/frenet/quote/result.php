@@ -2,7 +2,7 @@
 namespace Frenet\Quote;
 
 /**
- * What the Frenet API answered for a quote: the services that can be offered, the ones left out with an error and the general message.
+ * What the Frenet API answered for a quote: services that can be offered, ones left out with an error, the message.
  */
 class Result {
 	/**

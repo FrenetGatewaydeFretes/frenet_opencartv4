@@ -19,7 +19,15 @@ class Request {
 	 * @param array<int, Item> $items
 	 * @param string           $platform_version
 	 */
-	public function __construct(private string $seller_postcode, private string $recipient_postcode, private string $recipient_country, private float $invoice_value, private string $coupon, private array $items, private string $platform_version) {}
+	public function __construct(
+		private string $seller_postcode,
+		private string $recipient_postcode,
+		private string $recipient_country,
+		private float $invoice_value,
+		private string $coupon,
+		private array $items,
+		private string $platform_version
+	) {}
 
 	/**
 	 * Lines of the request.
@@ -40,7 +48,10 @@ class Request {
 	public function withItems(array $items): self {
 		$request = clone $this;
 		$request->items = $items;
-		$request->invoice_value = round(array_sum(array_map(static fn (Item $item): float => $item->getValue() * $item->getQuantity(), $items)), 2);
+		$request->invoice_value = round(
+			array_sum(array_map(static fn (Item $item): float => $item->getValue() * $item->getQuantity(), $items)),
+			2
+		);
 
 		return $request;
 	}

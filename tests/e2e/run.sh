@@ -122,6 +122,26 @@ check_simulator_install() {
 	[ "$(sql "SELECT CONCAT(\`trigger\`, ' ', action, ' ', status) FROM oc_event WHERE code = 'frenet_simulator'")" = "catalog/view/product/product/after extension/opencartfrenetv4/shipping/frenet${separator}addSimulator 1" ] \
 		|| fail "the simulator event is $(sql "SELECT CONCAT(\`trigger\`, ' ', action, ' ', status) FROM oc_event WHERE code = 'frenet_simulator'")"
 	[ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'opencart' AND TABLE_NAME = 'oc_frenet_simulator_limit'")" = 1 ] || fail "the table of the simulator limit was not created"
+	check_tracking_install
+}
+
+check_tracking_install() {
+	local separator model expected events
+
+	separator=$([[ $OC_VERSION == 4.0.0.* || $OC_VERSION == 4.0.1.* ]] && echo '|' || echo '.')
+	model=$([[ $OC_VERSION == 4.0.* ]] && echo '/' || echo '.')
+	expected=$(printf '%s\n' \
+		"frenet_tracking_account catalog/view/account/order_info/after addTrackingInfo" \
+		"frenet_tracking_admin_delete admin/model/sale/order${model}deleteOrder/after deleteTracking" \
+		"frenet_tracking_admin_history admin/controller/sale/order${separator}call/before restoreTrackingLink" \
+		"frenet_tracking_admin_order admin/model/sale/order${model}getOrder/after addTrackingToOrder" \
+		"frenet_tracking_admin_panel admin/view/sale/order_info/after addTrackingPanel" \
+		"frenet_tracking_admin_save admin/controller/sale/order${separator}history/after saveTracking" \
+		"frenet_tracking_delete catalog/model/checkout/order${model}deleteOrder/after deleteTracking" \
+		"frenet_tracking_order catalog/model/checkout/order${model}getOrder/after addTrackingToOrder")
+	events=$(sql "SELECT CONCAT(code, ' ', \`trigger\`, ' ', REPLACE(action, 'extension/opencartfrenetv4/shipping/frenet${separator}', ''), IF(status = 1, '', ' disabled')) FROM oc_event WHERE code LIKE 'frenet\\_tracking\\_%' ORDER BY code")
+	[ "$events" = "${expected%$'\n'}" ] || fail "the tracking events are: $(tr '\n' ';' <<< "$events")"
+	[ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'opencart' AND TABLE_NAME = 'oc_frenet_order'")" = 1 ] || fail "the tracking table was not created"
 }
 
 keep_results() {
@@ -211,6 +231,8 @@ else
 fi
 
 dc exec -T web rm -rf /var/www/html/install
+dc cp "$DIR/order.php" web:/var/www/html/frenet-e2e-order.php
+dc exec -T web chown www-data:www-data /var/www/html/frenet-e2e-order.php
 dc exec -T web php -r '$h = curl_init("https://api.frenet.com.br/mock/status/200"); curl_setopt($h, CURLOPT_RETURNTRANSFER, true); curl_exec($h); exit(curl_getinfo($h, CURLINFO_RESPONSE_CODE) === 200 ? 0 : 1);' \
 	|| fail "the store cannot reach the Frenet mock over HTTPS"
 
@@ -260,9 +282,12 @@ if [ "$MODE" = upgrade ]; then
 	dc cp "$PACKAGE" web:/tmp/opencartfrenetv4.ocmod.zip
 	dc exec -T web sh -euc 'cd /var/www/html/extension/opencartfrenetv4 && unzip -oq /tmp/opencartfrenetv4.ocmod.zip && chown -R www-data:www-data . && rm /tmp/opencartfrenetv4.ocmod.zip'
 	echo "Running Playwright $PLAYWRIGHT_VERSION: checkout, settings and simulator after the update"
-	[ "$(sql "SELECT COUNT(*) FROM oc_event WHERE code = 'frenet_simulator'")" = 0 ] || fail "the update registered the simulator event before the settings were opened"
+	[ "$(sql "SELECT COUNT(*) FROM oc_event WHERE code = 'frenet_simulator' OR code LIKE 'frenet\\_tracking\\_%'")" = 0 ] || fail "the update registered the events before the settings were opened"
 	playwright @upgrade
 	check_simulator_install
+	echo "Running Playwright $PLAYWRIGHT_VERSION: tracking code on the order screen after the update"
+	playwright @tracking-upgrade
+	[ "$(sql "SELECT CONCAT(frenet_tracking_code, ' ', frenet_tracking_url) FROM oc_frenet_order WHERE order_id = 1")" = 'AA123456789BR https://rastreio.frenet.com.br/COR/AA123456789BR' ] || fail "the tracking of order 1 was not saved after the update"
 else
 	echo "Running Playwright $PLAYWRIGHT_VERSION: install, settings and checkout"
 	playwright @install
@@ -477,6 +502,14 @@ else
 	[ "$(sql "SELECT value FROM oc_setting WHERE \`key\` = 'shipping_frenet_geo_zone_id'")" = 902 ] || fail "the geo zone was not saved"
 	[ "$(sql "SELECT value FROM oc_setting WHERE \`key\` = 'shipping_frenet_msg_prazo'")" = '%s - Entrega &lt;rápida&gt; &amp; &quot;segura&quot; em %d dia(s)' ] || fail "the delivery time message was not saved escaped once, as the core saves every field"
 	sql "UPDATE oc_setting SET value = '0' WHERE \`key\` = 'shipping_frenet_geo_zone_id'"
+
+	echo "Running Playwright $PLAYWRIGHT_VERSION: Frenet tracking code and link on the order screen, in getOrder() and in My account"
+	sql "DELETE FROM oc_cart"
+	playwright @tracking-order
+	[ "$(sql "SELECT CONCAT(frenet_tracking_code, ' ', frenet_tracking_url) FROM oc_frenet_order WHERE order_id = 1")" = 'AA123456789BR https://rastreio.frenet.com.br/COR/AA123456789BR' ] || fail "order 1 does not keep the tracking for the uninstall"
+	[ "$(sql "SELECT COUNT(*) FROM oc_frenet_order")" = 1 ] || fail "the deleted order kept its tracking"
+	[ "$(sql "SELECT COUNT(*) FROM oc_extension WHERE type = 'fraud'")" = 0 ] || fail "the anti-fraud extension of the tracking test is still installed"
+	check_tracking_install
 fi
 
 echo "Checking the order, the settings, the mock, the library and the logs"
@@ -499,6 +532,8 @@ if [ "$MODE" = install ]; then
 	playwright @uninstall
 	[ "$(sql "SELECT COUNT(*) FROM oc_event WHERE code = 'frenet_simulator'")" = 0 ] || fail "the uninstall kept the simulator event"
 	[ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'opencart' AND TABLE_NAME = 'oc_frenet_simulator_limit'")" = 0 ] || fail "the uninstall kept the table of the simulator limit"
+	[ "$(sql "SELECT COUNT(*) FROM oc_event WHERE code LIKE 'frenet\\_tracking\\_%'")" = 0 ] || fail "the uninstall kept the tracking events"
+	[ "$(sql "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = 'opencart' AND TABLE_NAME = 'oc_frenet_order'")" = 0 ] || fail "the uninstall kept the tracking table"
 	[ "$(sql "SELECT COUNT(*) FROM oc_extension WHERE type = 'total' AND code = 'frenet'")" = 0 ] || fail "the uninstall kept the Frenet total"
 	[ "$(sql "SELECT COUNT(*) FROM oc_setting WHERE code = 'total_frenet'")" = 0 ] || fail "the uninstall kept the settings of the Frenet total"
 	[ "$(total_permissions access)" = 0 ] && [ "$(total_permissions modify)" = 0 ] || fail "the uninstall kept the permissions of the Frenet total"

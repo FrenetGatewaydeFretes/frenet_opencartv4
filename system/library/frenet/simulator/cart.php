@@ -17,7 +17,7 @@ final class Cart {
 	public function __construct(private Registry $registry, private DB $db, private string $prefix) {}
 
 	/**
-	 * Line of Cart::getProducts() for the product alone in a cart of a visitor, or null when the store does not sell it.
+	 * Line of Cart::getProducts() for the product alone in a visitor cart, or null when the store does not sell it.
 	 *
 	 * @param int                      $product_id
 	 * @param int                      $quantity
@@ -37,7 +37,10 @@ final class Cart {
 			}
 		}
 
-		$registry->set('db', new CartTable($this->db, $this->prefix, $product_id, $quantity, $options, $subscription_plan_id));
+		$registry->set(
+			'db',
+			new CartTable($this->db, $this->prefix, $product_id, $quantity, $options, $subscription_plan_id)
+		);
 		$registry->set('customer', new class {
 			public function isLogged(): bool {
 				return false;

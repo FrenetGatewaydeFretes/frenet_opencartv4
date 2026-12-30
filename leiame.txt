@@ -21,6 +21,15 @@ Configuração
 4 - Situação: Habilite o módulo para utilizá-lo;
 5 - Posição: Indicar em qual posição o resultado da Frenet deve ser exibido.
 
+Rastreio do pedido
+---------------------------
+Em Vendas -> Pedidos, abra o pedido com entrega e preencha o painel Rastreio Frenet: o código (só letras e números,
+até 50 caracteres) e, se tiver, o link (https://). Marque Notificar cliente para mandar o e-mail com o
+código e clique em Salvar rastreio. O código entra no histórico do pedido sem mudar a situação, aparece
+para o cliente em Minha conta e vem no getOrder() do pedido como frenet_tracking_code e
+frenet_tracking_url. Apague o código e salve para remover o código e o link.
+Depois de atualizar o módulo copiando os arquivos, abra a configuração da Frenet uma vez para o painel aparecer.
+
 Observações
 ---------------------------
 Para o correto funcionamento do módulo é essencial o cadastro correto das dimensões e pesos do produtos e CEP de origem.

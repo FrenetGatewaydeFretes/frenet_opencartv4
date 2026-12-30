@@ -1,0 +1,110 @@
+    <div class="card mb-3" id="frenet-tracking" data-history="{{ tracking_history|escape }}" data-call="{{ tracking_call|escape }}" data-order-id="{{ tracking_order_id }}" data-error-history="{{ error_tracking_history|escape }}">
+      <div class="card-header"><i class="fa-solid fa-truck"></i> {{ text_tracking }}</div>
+      <div class="card-body">
+        <div id="frenet-tracking-alert"></div>
+        <p class="form-text" id="frenet-tracking-help"><i class="fa-solid fa-circle-info"></i> {{ help_tracking }}</p>
+        <div class="row mb-3">
+          <label for="input-frenet-tracking-code" class="col-sm-2 col-form-label">{{ entry_tracking_code }}</label>
+          <div class="col-sm-10">
+            <input type="text" name="{{ tracking_field }}_code" value="{{ frenet_tracking_code|escape }}" placeholder="{{ placeholder_tracking_code|escape }}" id="input-frenet-tracking-code" class="form-control" maxlength="{{ tracking_code_max_length }}" autocomplete="off"{% if not tracking_can_modify %} readonly{% endif %}/>
+            <div id="error-frenet-tracking-code" class="invalid-feedback"></div>
+          </div>
+        </div>
+        <div class="row mb-3">
+          <label for="input-frenet-tracking-url" class="col-sm-2 col-form-label">{{ entry_tracking_url }}</label>
+          <div class="col-sm-10">
+            <input type="url" name="{{ tracking_field }}_url" value="{{ frenet_tracking_url|escape }}" placeholder="{{ placeholder_tracking_url|escape }}" id="input-frenet-tracking-url" class="form-control" maxlength="{{ tracking_url_max_length }}" autocomplete="off"{% if not tracking_can_modify %} readonly{% endif %}/>
+            <div id="error-frenet-tracking-url" class="invalid-feedback"></div>
+          </div>
+        </div>
+        {% if tracking_can_modify %}
+        <div class="row mb-3">
+          <label for="input-frenet-tracking-notify" class="col-sm-2 col-form-label">{{ entry_tracking_notify }}</label>
+          <div class="col-sm-10">
+            <div class="form-check form-switch form-switch-lg">
+              <input type="checkbox" name="{{ tracking_field }}_notify" value="1" id="input-frenet-tracking-notify" class="form-check-input"/>
+            </div>
+          </div>
+        </div>
+        <div class="text-end">
+          <button type="button" id="button-frenet-tracking" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> {{ button_tracking_save }}</button>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+{% if tracking_can_modify %}
+<script type="text/javascript"><!--
+$('#button-frenet-tracking').on('click', function() {
+    var button = $(this);
+    var panel = $('#frenet-tracking');
+    var notify = $('#input-frenet-tracking-notify').prop('checked') ? 1 : 0;
+
+    var finish = function(type, message) {
+        button.prop('disabled', false);
+
+        $('#frenet-tracking-alert').html($('<div class="alert alert-dismissible"/>').addClass('alert-' + type).text(message).prepend($('<i class="fa-solid"/>').addClass(type == 'success' ? 'fa-circle-check' : 'fa-circle-exclamation'), ' ').append(' ', $('<button type="button" class="btn-close" data-bs-dismiss="alert"/>')));
+    };
+
+    $('#frenet-tracking-alert').empty();
+    panel.find('.is-invalid').removeClass('is-invalid');
+    panel.find('.invalid-feedback').removeClass('d-block').text('');
+    button.prop('disabled', true);
+
+    $.ajax({
+        url: panel.data('history'),
+        type: 'post',
+        dataType: 'json',
+        data: {
+            '{{ tracking_field }}': 1,
+            '{{ tracking_field }}_code': $('#input-frenet-tracking-code').val(),
+            '{{ tracking_field }}_url': $('#input-frenet-tracking-url').val()
+        },
+        success: function(json) {
+            if (json['error']) {
+                $.each({code: 'frenet-tracking-code', url: 'frenet-tracking-url'}, function(field, id) {
+                    if (json['error'][field]) {
+                        $('#input-' + id).addClass('is-invalid');
+                        $('#error-' + id).text(json['error'][field]).addClass('d-block');
+                    }
+                });
+
+                finish('danger', json['error']['warning']);
+
+                return;
+            }
+
+            if (!json['order_status_id']) {
+                finish('success', json['success']);
+
+                return;
+            }
+
+            $.ajax({
+                url: panel.data('call'),
+                type: 'post',
+                dataType: 'json',
+                data: {'{{ tracking_field }}': 1, order_id: panel.data('order-id'), order_status_id: json['order_status_id'], notify: notify, override: 1, comment: json['comment']},
+                success: function(history) {
+                    if (history['error']) {
+                        finish('warning', String(panel.data('error-history')).replace('%s', history['error']));
+
+                        return;
+                    }
+
+                    finish('success', json['success']);
+
+                    $('#input-frenet-tracking-notify').prop('checked', false);
+                    $('#history').load(panel.data('history'));
+                },
+                error: function(xhr, ajaxOptions, thrownError) {
+                    finish('warning', String(panel.data('error-history')).replace('%s', thrownError || xhr.statusText));
+                }
+            });
+        },
+        error: function(xhr, ajaxOptions, thrownError) {
+            finish('danger', thrownError + ' ' + xhr.statusText);
+        }
+    });
+});
+//--></script>
+{% endif %}

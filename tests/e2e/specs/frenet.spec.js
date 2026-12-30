@@ -218,14 +218,25 @@ const applyCoupon = async (page, coupon) => {
 	throw new Error(`the coupon ${coupon} was not applied`);
 };
 
-const showShippingMethods = async (page) => {
-	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
-	const quoted = page.waitForResponse(route('checkout/shipping_method', modal ? 'quote' : 'getMethods'));
-	const started = Date.now();
+const chooseShippingAddress = async (page, modal) => {
+	const summary = modal ? page.waitForResponse(route('checkout/confirm', 'confirm')) : null;
 
 	await page.locator('#input-shipping-address').selectOption({ index: 1 });
 
-	if (modal) await page.locator('#button-shipping-methods').click();
+	if (summary) await (await summary).finished();
+};
+
+const showShippingMethods = async (page) => {
+	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
+	const quoted = page.waitForResponse(route('checkout/shipping_method', modal ? 'quote' : 'getMethods'));
+	let started = Date.now();
+
+	await chooseShippingAddress(page, modal);
+
+	if (modal) {
+		started = Date.now();
+		await page.locator('#button-shipping-methods').click();
+	}
 
 	await quoted;
 
@@ -252,9 +263,10 @@ const showShippingMethods = async (page) => {
 
 const checkout = async (page, services, testInfo) => {
 	await startCheckout(page);
-	await page.locator('#input-shipping-address').selectOption({ index: 1 });
-
 	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
+
+	await chooseShippingAddress(page, modal);
+
 	const name = modal ? await chooseInModal(page, services, testInfo) : await chooseInSelect(page, services, testInfo);
 
 	await choosePayment(page);
@@ -1324,6 +1336,332 @@ test('@packages-simulator-limit counts each quote of a split simulation in the l
 	expect(errors).toEqual([]);
 });
 
+const AFFILIATE = 'E2EAFFILIATE';
+const TRACKING_CODE = 'AA123456789BR';
+const TRACKING_LINK = 'https://rastreio.frenet.com.br/COR/AA123456789BR';
+const TRACKING_QUERY_LINK = 'https://rastreio.frenet.com.br/rastreio?codigo=AA123456789BR&transportadora=JAD';
+const TRACKING_NEW_CODE = 'BB987654321BR';
+const ORDER_SCRIPT = 'frenet-e2e-order.php';
+
+const orderData = async (page, app, orderId) => {
+	const body = await (await page.request.get(`${ORDER_SCRIPT}?app=${app}&order_id=${orderId}`)).text();
+
+	try {
+		return JSON.parse(body);
+	} catch {
+		throw new Error(`${ORDER_SCRIPT} answered for the ${app} order ${orderId}: ${body}`);
+	}
+};
+
+const adminOrder = (token, orderId) => `admin/index.php?route=sale/order|info&order_id=${orderId}&user_token=${token}`;
+
+const openAdminOrder = async (page, token, orderId) => {
+	await page.goto(adminOrder(token, orderId));
+	await expect(page.locator('#frenet-tracking')).toBeVisible();
+	await expect(page.locator('#frenet-tracking-help')).toBeVisible();
+};
+
+const saveTracking = async (page, code, url, notify = false) => {
+	const panel = page.locator('#frenet-tracking');
+	const calls = [];
+	const listener = (request) => {
+		if (/route=sale(\/|%2F)order(\||%7C|\.)call/.test(request.url())) calls.push(new URLSearchParams(request.postData() || ''));
+	};
+
+	await panel.locator('#input-frenet-tracking-code').fill(code);
+	await panel.locator('#input-frenet-tracking-url').fill(url);
+	await panel.locator('#input-frenet-tracking-notify').setChecked(notify);
+	page.on('request', listener);
+	await panel.locator('#button-frenet-tracking').click();
+	await expect(panel.locator('#frenet-tracking-alert .alert-dismissible')).toHaveCount(1);
+	await expect(panel.locator('#button-frenet-tracking')).toBeEnabled();
+	page.off('request', listener);
+
+	for (const params of calls) expect(params.get('override'), 'the history skips the anti-fraud check').toBe('1');
+
+	return panel.locator('#frenet-tracking-alert .alert-dismissible');
+};
+
+const expectTracking = async (page, orderId, code, url) => {
+	for (const app of ['admin', 'catalog']) {
+		const data = await orderData(page, app, orderId);
+
+		if (code === null) {
+			expect(data.keys, `${app} getOrder() without tracking`).toEqual([]);
+		} else {
+			expect(data.order.frenet_tracking_code, `${app} getOrder() code`).toBe(code);
+			expect(data.order.frenet_tracking_url, `${app} getOrder() link`).toBe(url);
+		}
+
+		expect(data.affiliate_tracking, 'order.tracking of the affiliate').toBe(AFFILIATE);
+		if ('tracking' in data.order) expect(data.order.tracking, `${app} getOrder() tracking of the affiliate`).toBe(AFFILIATE);
+	}
+};
+
+const openAccountOrder = async (page, orderId) => {
+	await page.goto('index.php?route=common/home');
+
+	const href = await page.locator('a[href*="route=account/order"]').first().getAttribute('href');
+	const url = new URL(href.replace(/&amp;/g, '&'), page.url());
+
+	url.searchParams.set('route', 'account/order|info');
+	url.searchParams.set('order_id', String(orderId));
+	await page.goto(url.toString());
+	await expect(page.locator('#content')).toContainText(String(orderId));
+};
+
+const expectAccountTracking = async (page, orderId, code, url) => {
+	await openAccountOrder(page, orderId);
+
+	if (code === null) {
+		await expect(page.locator('#frenet-tracking')).toHaveCount(0);
+
+		return;
+	}
+
+	await expect(page.locator('#frenet-tracking-code')).toHaveText(code);
+
+	if (url) {
+		await expect(page.locator('#frenet-tracking-url')).toHaveAttribute('href', url);
+	} else {
+		await expect(page.locator('#frenet-tracking-url')).toHaveCount(0);
+	}
+};
+
+const loginStaff = async (browser, testInfo, name) => {
+	const context = await browser.newContext({ baseURL: testInfo.project.use.baseURL });
+	const page = await context.newPage();
+
+	await page.goto('admin/');
+	await page.locator('input[name=username]').fill(name);
+	await page.locator('input[name=password]').fill(name);
+	await page.locator('button[type=submit]').click();
+	await expect(page).toHaveURL(/user_token=/);
+
+	return { context, page, token: new URL(page.url()).searchParams.get('user_token') };
+};
+
+test('@tracking-order saves the Frenet tracking code and link on the order screen, adds them to getOrder() and shows them in My account', async ({ page, browser }, testInfo) => {
+	const errors = watch(page);
+	const token = await login(page);
+	let orderId = 0;
+	let statusId = '';
+
+	await test.step('The customer places an order with Frenet shipping', async () => {
+		await checkout(page, 1, testInfo);
+
+		const found = await (await page.request.get(`${ORDER_SCRIPT}?action=find&email=${encodeURIComponent(CUSTOMER.email)}`)).json();
+
+		orderId = found.order_id;
+		expect(orderId).toBeGreaterThan(1);
+		await page.request.get(`${ORDER_SCRIPT}?action=affiliate&order_id=${orderId}&tracking=${AFFILIATE}`);
+		statusId = String((await orderData(page, 'admin', orderId)).order.order_status_id);
+	});
+
+	await test.step('The new order editor has no tracking panel', async () => {
+		await page.goto(`admin/index.php?route=sale/order|info&user_token=${token}`);
+		await expect(page.locator('#content')).toBeVisible();
+		await expect(page.locator('#frenet-tracking')).toHaveCount(0);
+	});
+
+	await openAdminOrder(page, token, orderId);
+	await page.locator('#frenet-tracking').screenshot({ path: testInfo.outputPath('tracking-empty.png') });
+
+	await test.step('Scenario 4: a link without a code or without https:// and a code with a space are refused and nothing is saved', async () => {
+		await expect(await saveTracking(page, '', TRACKING_LINK)).toHaveClass(/alert-danger/);
+		await expect(page.locator('#error-frenet-tracking-url')).toHaveText('Enter the tracking code to save the link.');
+		await expect(await saveTracking(page, TRACKING_CODE, 'http://rastreio.frenet.com.br/AA123456789BR')).toHaveClass(/alert-danger/);
+		await expect(page.locator('#error-frenet-tracking-url')).toContainText('https://');
+		await expect(await saveTracking(page, 'AA 123', '')).toHaveClass(/alert-danger/);
+		await expect(page.locator('#error-frenet-tracking-code')).toContainText('letters and numbers');
+		await page.screenshot({ path: testInfo.outputPath('tracking-errors.png'), fullPage: true });
+		await expectTracking(page, orderId, null);
+	});
+
+	await test.step('Scenarios 1, 2, 6 and 8: the code and the link are saved, notified in the history without changing the status and added to getOrder()', async () => {
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK, true)).toHaveClass(/alert-success/);
+		await expect(page.locator('#history')).toContainText(`Frenet tracking code: ${TRACKING_CODE}`);
+		await page.screenshot({ path: testInfo.outputPath('tracking-saved.png'), fullPage: true });
+		await expectTracking(page, orderId, TRACKING_CODE, TRACKING_LINK);
+
+		const data = await orderData(page, 'admin', orderId);
+
+		expect(data.last_history.notify).toBe('1');
+		expect(String(data.last_history.order_status_id)).toBe(statusId);
+		expect(String(data.order.order_status_id)).toBe(statusId);
+		expect(data.last_history.comment).toBe(`Frenet tracking code: ${TRACKING_CODE}\nTracking link: ${TRACKING_LINK}`);
+	});
+
+	await test.step('Scenario 5: the customer sees the code and the link in My account', async () => {
+		await expectAccountTracking(page, orderId, TRACKING_CODE, TRACKING_LINK);
+		await page.screenshot({ path: testInfo.outputPath('tracking-account.png'), fullPage: true });
+	});
+
+	await test.step('A link with a query keeps its ampersands in getOrder(), the history, My account and a second save', async () => {
+		await openAdminOrder(page, token, orderId);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_QUERY_LINK)).toHaveClass(/alert-success/);
+		await expect(page.locator('#history')).toContainText(`Tracking link: ${TRACKING_QUERY_LINK}`);
+		expect((await orderData(page, 'admin', orderId)).last_history.comment, 'the history and its e-mail keep the ampersand').toBe(`Frenet tracking code: ${TRACKING_CODE}\nTracking link: ${TRACKING_QUERY_LINK}`);
+		await expectTracking(page, orderId, TRACKING_CODE, TRACKING_QUERY_LINK);
+		await openAdminOrder(page, token, orderId);
+		await expect(page.locator('#input-frenet-tracking-url')).toHaveValue(TRACKING_QUERY_LINK);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_QUERY_LINK)).toHaveClass(/alert-success/);
+		await expectTracking(page, orderId, TRACKING_CODE, TRACKING_QUERY_LINK);
+		await expectAccountTracking(page, orderId, TRACKING_CODE, TRACKING_QUERY_LINK);
+		await openAdminOrder(page, token, orderId);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+	});
+
+	await test.step('Scenarios 3 and 7: changing to a code without a link empties the link', async () => {
+		await openAdminOrder(page, token, orderId);
+		await expect(page.locator('#input-frenet-tracking-code')).toHaveValue(TRACKING_CODE);
+		await expect(page.locator('#input-frenet-tracking-url')).toHaveValue(TRACKING_LINK);
+		await expect(await saveTracking(page, TRACKING_NEW_CODE, '')).toHaveClass(/alert-success/);
+		await expectTracking(page, orderId, TRACKING_NEW_CODE, '');
+		expect((await orderData(page, 'admin', orderId)).last_history.notify).toBe('0');
+		await expectAccountTracking(page, orderId, TRACKING_NEW_CODE, '');
+	});
+
+	await test.step('Scenario 7: clearing the code removes the code and the link', async () => {
+		await openAdminOrder(page, token, orderId);
+		await expect(await saveTracking(page, '', '')).toHaveClass(/alert-success/);
+		await expectTracking(page, orderId, null);
+		await expect(page.locator('#history')).toContainText('Frenet tracking code removed.');
+		await expectAccountTracking(page, orderId, null);
+		await openAdminOrder(page, token, orderId);
+		await expect(page.locator('#input-frenet-tracking-code')).toHaveValue('');
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+	});
+
+	await test.step('A history the store refuses keeps the saved code and warns', async () => {
+		await page.route(/route=sale(\/|%2F)order(\||%7C|\.)call/, (call) => call.fulfill({ contentType: 'application/json', body: JSON.stringify({ error: 'E2E history refused' }) }));
+
+		const alert = await saveTracking(page, TRACKING_NEW_CODE, '');
+
+		await expect(alert).toHaveClass(/alert-warning/);
+		await expect(alert).toContainText('The tracking was saved, but the order history was not added: E2E history refused');
+		await page.unroute(/route=sale(\/|%2F)order(\||%7C|\.)call/);
+		await expectTracking(page, orderId, TRACKING_NEW_CODE, '');
+		expect((await orderData(page, 'admin', orderId)).last_history.comment).not.toContain(TRACKING_NEW_CODE);
+	});
+
+	await test.step('An active anti-fraud extension does not change the status of a processing order', async () => {
+		const fraud = await (await page.request.get(`${ORDER_SCRIPT}?action=fraud&order_id=${orderId}`)).json();
+
+		await openAdminOrder(page, token, orderId);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+
+		const data = await orderData(page, 'admin', orderId);
+
+		expect(String(data.order.order_status_id)).toBe(String(fraud.processing));
+		expect(String(data.last_history.order_status_id)).toBe(String(fraud.processing));
+		expect(data.last_history.comment).toContain(TRACKING_CODE);
+		await page.request.get(`${ORDER_SCRIPT}?action=fraud_off`);
+	});
+
+	await test.step('Only users who can modify orders save the tracking, even without access to the Frenet extension', async () => {
+		for (const [name, modify] of [['e2e-orders', 1], ['e2e-viewer', 0]]) {
+			await page.request.get(`${ORDER_SCRIPT}?action=user&name=${name}&modify=${modify}`);
+
+			const staff = await loginStaff(browser, testInfo, name);
+
+			await openAdminOrder(staff.page, staff.token, orderId);
+
+			if (modify) {
+				await expect(await saveTracking(staff.page, TRACKING_NEW_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+				await expect(staff.page.locator('#history')).toContainText(`Frenet tracking code: ${TRACKING_NEW_CODE}`);
+				await expectTracking(page, orderId, TRACKING_NEW_CODE, TRACKING_LINK);
+			} else {
+				await expect(staff.page.locator('#input-frenet-tracking-code')).toHaveAttribute('readonly', /.*/);
+				await expect(staff.page.locator('#button-frenet-tracking')).toHaveCount(0);
+				await staff.page.locator('#frenet-tracking').screenshot({ path: testInfo.outputPath('tracking-viewer.png') });
+
+				const history = (await staff.page.locator('#frenet-tracking').getAttribute('data-history')).replace(/&amp;/g, '&');
+				const refused = await staff.page.request.post(new URL(history, staff.page.url()).toString(), { form: { frenet_tracking: '1', frenet_tracking_code: 'VIEWER1', frenet_tracking_url: '' } });
+
+				expect((await refused.json()).error.warning).toBe('Warning: you do not have permission to modify orders.');
+				await expectTracking(page, orderId, TRACKING_NEW_CODE, TRACKING_LINK);
+			}
+
+			await staff.context.close();
+		}
+
+		await openAdminOrder(page, token, orderId);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+	});
+
+	await test.step('An order without shipping hides the panel, unless it still has a code to remove', async () => {
+		const shipping = await (await page.request.get(`${ORDER_SCRIPT}?action=shipping&order_id=${orderId}`)).json();
+		const setShipping = (values) => page.request.get(`${ORDER_SCRIPT}?action=shipping&order_id=${orderId}&set=${encodeURIComponent(JSON.stringify(values))}`);
+		const none = { shipping_method: String(shipping.shipping_method).trim().startsWith('{') ? '[]' : '', shipping_code: '' };
+
+		await setShipping(none);
+		await openAdminOrder(page, token, orderId);
+		await expect(page.locator('#input-frenet-tracking-code')).toHaveValue(TRACKING_CODE);
+		await expect(await saveTracking(page, '', '')).toHaveClass(/alert-success/);
+		await page.goto(adminOrder(token, orderId));
+		await expect(page.locator('#history')).toContainText('Frenet tracking code removed.');
+		await expect(page.locator('#frenet-tracking')).toHaveCount(0);
+		await setShipping(shipping);
+		await openAdminOrder(page, token, orderId);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+	});
+
+	await test.step('Scenario 9: uploading the package again and opening the settings keeps the saved code', async () => {
+		await upload(page, token, PACKAGE);
+		await openSettings(page, token);
+		await openAdminOrder(page, token, orderId);
+		await expect(page.locator('#input-frenet-tracking-code')).toHaveValue(TRACKING_CODE);
+		await expect(page.locator('#input-frenet-tracking-url')).toHaveValue(TRACKING_LINK);
+		await expectTracking(page, orderId, TRACKING_CODE, TRACKING_LINK);
+		expect((await orderData(page, 'admin', orderId)).tracking_events).toBe(8);
+	});
+
+	await test.step('Deleting the order removes its tracking', async () => {
+		expect((await orderData(page, 'admin', orderId)).row).toBe(true);
+		await page.goto(`admin/index.php?route=sale/order&filter_order_id=${orderId}&user_token=${token}`);
+		await page.locator(`input[name="selected[]"][value="${orderId}"]`).check();
+		page.once('dialog', (dialog) => dialog.accept());
+
+		const deleted = page.waitForResponse(/route=sale(\/|%2F)order(\||%7C|\.)(call|delete)/);
+
+		await page.locator('#button-delete, button[formaction*="sale/order.delete"]').click();
+		expect((await (await deleted).json()).success).toBeTruthy();
+
+		const data = await orderData(page, 'admin', orderId);
+
+		expect(data.row).toBe(false);
+		expect(data.order?.order_id).toBeUndefined();
+	});
+
+	await test.step('Order 1 keeps a code for the uninstall', async () => {
+		await page.request.get(`${ORDER_SCRIPT}?action=affiliate&order_id=1&tracking=${AFFILIATE}`);
+		await openAdminOrder(page, token, 1);
+		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+		await expectTracking(page, 1, TRACKING_CODE, TRACKING_LINK);
+	});
+
+	expect(errors).toEqual([]);
+});
+
+test('@tracking-upgrade saves the Frenet tracking code on the order screen of the upgraded store', async ({ page }, testInfo) => {
+	const errors = watch(page);
+	const token = await login(page);
+
+	await page.request.get(`${ORDER_SCRIPT}?action=affiliate&order_id=1&tracking=${AFFILIATE}`);
+	await openAdminOrder(page, token, 1);
+	await expect(await saveTracking(page, TRACKING_CODE, TRACKING_LINK)).toHaveClass(/alert-success/);
+	await expect(page.locator('#history')).toContainText(`Frenet tracking code: ${TRACKING_CODE}`);
+	await page.screenshot({ path: testInfo.outputPath('tracking-upgrade.png'), fullPage: true });
+	await expectTracking(page, 1, TRACKING_CODE, TRACKING_LINK);
+
+	const data = await orderData(page, 'catalog', 1);
+
+	expect(data.table).toBe(true);
+	expect(data.tracking_events).toBe(8);
+	expect(errors).toEqual([]);
+});
+
 test('@uninstall removes Frenet from Extensions > Extensions > Shipping', async ({ page }) => {
 	const errors = watch(page);
 	const token = await login(page);
@@ -1334,5 +1672,17 @@ test('@uninstall removes Frenet from Extensions > Extensions > Shipping', async 
 	await expect(page.locator('#extension tr', { hasText: 'Frenet' }).locator('a.btn-success')).toBeVisible();
 	await openProduct(page, PRODUCT_ID);
 	await expect(page.locator('#frenet-simulator')).toHaveCount(0);
+	await page.goto(adminOrder(token, 1));
+	await expect(page.locator('#content')).toBeVisible();
+	await expect(page.locator('#frenet-tracking')).toHaveCount(0);
+
+	const data = await orderData(page, 'admin', 1);
+
+	expect(data.table).toBe(false);
+	expect(data.tracking_events).toBe(0);
+	expect(data.keys).toEqual([]);
+	await loginCustomer(page);
+	await openAccountOrder(page, 1);
+	await expect(page.locator('#frenet-tracking')).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
