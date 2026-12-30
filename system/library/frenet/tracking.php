@@ -94,7 +94,11 @@ final class Tracking {
 	 * @return bool
 	 */
 	public static function isUrl(string $url): bool {
-		if (strlen($url) > self::URL_MAX_LENGTH || strncasecmp($url, 'https://', 8) !== 0 || preg_match('/[\s"\'<>\\\`]/', $url) === 1) {
+		if (
+			strlen($url) > self::URL_MAX_LENGTH
+			|| strncasecmp($url, 'https://', 8) !== 0
+			|| preg_match('/[\s"\'<>\\\`]/', $url) === 1
+		) {
 			return false;
 		}
 
@@ -102,7 +106,7 @@ final class Tracking {
 	}
 
 	/**
-	 * Whether the order of a getOrder() has a shipping method: a name up to 4.0.1.1, an array with name or code from 4.0.2.0.
+	 * Whether the order of getOrder() has a shipping method: a name up to 4.0.1.1, an array with name or code after.
 	 *
 	 * @param array<string, mixed> $order
 	 *

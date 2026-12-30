@@ -25,7 +25,12 @@ final class Store {
 	 * @return void
 	 */
 	public static function createTable(DB $db, string $prefix): void {
-		$db->query("CREATE TABLE IF NOT EXISTS `" . $prefix . self::TABLE . "` (`order_id` INT(11) NOT NULL, `" . Tracking::CODE . "` VARCHAR(" . Tracking::CODE_MAX_LENGTH . ") NOT NULL, `" . Tracking::URL . "` VARCHAR(" . Tracking::URL_MAX_LENGTH . ") NOT NULL DEFAULT '', `date_modified` DATETIME NOT NULL, PRIMARY KEY (`order_id`)) ENGINE=InnoDB");
+		$db->query(
+			"CREATE TABLE IF NOT EXISTS `" . $prefix . self::TABLE . "` (`order_id` INT(11) NOT NULL, `"
+				. Tracking::CODE . "` VARCHAR(" . Tracking::CODE_MAX_LENGTH . ") NOT NULL, `"
+				. Tracking::URL . "` VARCHAR(" . Tracking::URL_MAX_LENGTH . ") NOT NULL DEFAULT '',"
+				. " `date_modified` DATETIME NOT NULL, PRIMARY KEY (`order_id`)) ENGINE=InnoDB"
+		);
 	}
 
 	/**
@@ -41,7 +46,7 @@ final class Store {
 	}
 
 	/**
-	 * Saved code and link of the order, empty without a code; creates the table when an update came before the admin ran.
+	 * Saved code and link of the order, empty without a code; creates the table when an update runs before the admin.
 	 *
 	 * @param int $order_id
 	 *
@@ -102,7 +107,10 @@ final class Store {
 	 * @return array<mixed>
 	 */
 	private function read(int $order_id): array {
-		$result = $this->db->query("SELECT `" . Tracking::CODE . "`, `" . Tracking::URL . "` FROM " . $this->getTable() . " WHERE `order_id` = '" . $order_id . "'");
+		$result = $this->db->query(
+			"SELECT `" . Tracking::CODE . "`, `" . Tracking::URL . "` FROM " . $this->getTable()
+				. " WHERE `order_id` = '" . $order_id . "'"
+		);
 
 		return is_object($result) && isset($result->row) && is_array($result->row) ? $result->row : [];
 	}
@@ -123,9 +131,13 @@ final class Store {
 			return;
 		}
 
-		$values = "`" . Tracking::CODE . "` = '" . $this->db->escape($code) . "', `" . Tracking::URL . "` = '" . $this->db->escape($url) . "', `date_modified` = NOW()";
+		$values = "`" . Tracking::CODE . "` = '" . $this->db->escape($code) . "', `"
+			. Tracking::URL . "` = '" . $this->db->escape($url) . "', `date_modified` = NOW()";
 
-		$this->db->query("INSERT INTO " . $this->getTable() . " SET `order_id` = '" . $order_id . "', " . $values . " ON DUPLICATE KEY UPDATE " . $values);
+		$this->db->query(
+			"INSERT INTO " . $this->getTable() . " SET `order_id` = '" . $order_id . "', " . $values
+				. " ON DUPLICATE KEY UPDATE " . $values
+		);
 	}
 
 	/**

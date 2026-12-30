@@ -115,11 +115,12 @@ class Platform {
 	 * @return string
 	 */
 	public function getModelTrigger(string $application, string $path, string $method, string $moment): string {
-		return $application . '/model/' . $path . ($this->isAtLeast(self::DOT_MODEL_TRIGGERS) ? '.' : '/') . $method . '/' . $moment;
+		return $application . '/model/' . $path . ($this->isAtLeast(self::DOT_MODEL_TRIGGERS) ? '.' : '/')
+			. $method . '/' . $moment;
 	}
 
 	/**
-	 * Route and query of the admin call that adds an order history through the store, as the History button of the order does.
+	 * Route and query of the admin call that adds an order history through the store, as the History button does.
 	 *
 	 * @param int    $store_id
 	 * @param string $language
@@ -154,7 +155,14 @@ class Platform {
 	 *
 	 * @return array<int, mixed>
 	 */
-	public function getEventArguments(string $code, string $description, string $trigger, string $action, bool $status = true, int $sort_order = 0): array {
+	public function getEventArguments(
+		string $code,
+		string $description,
+		string $trigger,
+		string $action,
+		bool $status = true,
+		int $sort_order = 0
+	): array {
 		if (!$this->isAtLeast(self::EVENT_ARRAY)) {
 			return [$code, $description, $trigger, $action, $status, $sort_order];
 		}
@@ -188,7 +196,7 @@ class Platform {
 	}
 
 	/**
-	 * Values of the variant the cart button adds to the options: all up to 4.0.0.0, then only the ones the variant overrides.
+	 * Variant values the cart button adds to the options: all up to 4.0.0.0, then only those the variant overrides.
 	 *
 	 * @param array<int|string, mixed> $variant
 	 * @param array<int|string, mixed> $override
@@ -208,7 +216,11 @@ class Platform {
 			}
 		}
 
-		return array_filter($variant, static fn (int|string $key): bool => in_array((string)$key, $keys, true), ARRAY_FILTER_USE_KEY);
+		return array_filter(
+			$variant,
+			static fn (int|string $key): bool => in_array((string)$key, $keys, true),
+			ARRAY_FILTER_USE_KEY
+		);
 	}
 
 	/**

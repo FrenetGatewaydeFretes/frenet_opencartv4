@@ -76,7 +76,11 @@ final class ClientIp {
 
 		$visitor = $server[self::CLOUDFLARE_HEADER] ?? '';
 
-		if (is_string($visitor) && filter_var($visitor, FILTER_VALIDATE_IP) !== false && self::inRanges($peer, self::CLOUDFLARE_RANGES)) {
+		if (
+			is_string($visitor)
+			&& filter_var($visitor, FILTER_VALIDATE_IP) !== false
+			&& self::inRanges($peer, self::CLOUDFLARE_RANGES)
+		) {
 			return $visitor;
 		}
 

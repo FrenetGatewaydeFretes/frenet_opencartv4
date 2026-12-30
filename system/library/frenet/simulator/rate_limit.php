@@ -29,7 +29,13 @@ final class RateLimit {
 	 */
 	public const CLEANUP_ROWS = 100;
 
-	public function __construct(private DB $db, private string $prefix, private Log $log, private int $limit, private int $cleanup_chance = self::CLEANUP_CHANCE) {}
+	public function __construct(
+		private DB $db,
+		private string $prefix,
+		private Log $log,
+		private int $limit,
+		private int $cleanup_chance = self::CLEANUP_CHANCE
+	) {}
 
 	/**
 	 * Counts quotes of the IP and returns 0 within the limit, otherwise the seconds until the minute of the IP ends.
@@ -53,10 +59,16 @@ final class RateLimit {
 			$count = $this->countInTable($key, $quotes, $now, $expires);
 
 			if ($count > $this->limit) {
-				$expires = $this->readInt("SELECT `expires` FROM " . $this->getTable() . " WHERE `client` = '" . $key . "'", 'expires', $expires);
+				$expires = $this->readInt(
+					"SELECT `expires` FROM " . $this->getTable() . " WHERE `client` = '" . $key . "'",
+					'expires',
+					$expires
+				);
 			}
 		} catch (Throwable $exception) {
-			$this->log->error('Simulator quote limit could not be checked, quoting anyway: ' . $exception->getMessage());
+			$this->log->error(
+				'Simulator quote limit could not be checked, quoting anyway: ' . $exception->getMessage()
+			);
 
 			return 0;
 		}
@@ -72,7 +84,10 @@ final class RateLimit {
 		$retry_after = max(1, $expires - $now);
 
 		if ($count - $quotes <= $this->limit) {
-			$this->log->error('Simulator quote limit reached (' . $this->limit . ' quotes per ' . self::WINDOW . ' seconds): IP ' . $client . ' blocked for ' . $retry_after . ' seconds');
+			$this->log->error(
+				'Simulator quote limit reached (' . $this->limit . ' quotes per ' . self::WINDOW . ' seconds): IP '
+					. $client . ' blocked for ' . $retry_after . ' seconds'
+			);
 		}
 
 		return $retry_after;
@@ -87,7 +102,11 @@ final class RateLimit {
 	 * @return void
 	 */
 	public static function createTable(DB $db, string $prefix): void {
-		$db->query("CREATE TABLE IF NOT EXISTS `" . $prefix . self::TABLE . "` (`client` CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, `count` INT UNSIGNED NOT NULL, `expires` INT UNSIGNED NOT NULL, PRIMARY KEY (`client`), KEY `expires` (`expires`)) ENGINE=InnoDB");
+		$db->query(
+			"CREATE TABLE IF NOT EXISTS `" . $prefix . self::TABLE . "` (`client` CHAR(64) CHARACTER SET ascii"
+				. " COLLATE ascii_bin NOT NULL, `count` INT UNSIGNED NOT NULL, `expires` INT UNSIGNED NOT NULL,"
+				. " PRIMARY KEY (`client`), KEY `expires` (`expires`)) ENGINE=InnoDB"
+		);
 	}
 
 	/**
@@ -139,7 +158,13 @@ final class RateLimit {
 	 * @return int
 	 */
 	private function upsert(string $key, int $quotes, int $now, int $expires): int {
-		$this->db->query("INSERT INTO " . $this->getTable() . " (`client`, `count`, `expires`) VALUES ('" . $key . "', LAST_INSERT_ID(" . $quotes . "), " . $expires . ") ON DUPLICATE KEY UPDATE `count` = LAST_INSERT_ID(IF(`expires` <= " . $now . ", " . $quotes . ", `count` + " . $quotes . ")), `expires` = IF(`expires` <= " . $now . ", " . $expires . ", `expires`)");
+		$this->db->query(
+			"INSERT INTO " . $this->getTable() . " (`client`, `count`, `expires`) VALUES ('" . $key
+				. "', LAST_INSERT_ID(" . $quotes . "), " . $expires . ") ON DUPLICATE KEY UPDATE"
+				. " `count` = LAST_INSERT_ID(IF(`expires` <= " . $now . ", " . $quotes
+				. ", `count` + " . $quotes . ")),"
+				. " `expires` = IF(`expires` <= " . $now . ", " . $expires . ", `expires`)"
+		);
 
 		return $this->readInt("SELECT LAST_INSERT_ID() AS `count`", 'count', 0);
 	}
@@ -157,22 +182,35 @@ final class RateLimit {
 		}
 
 		try {
-			$result = $this->db->query("SELECT `client` FROM " . $this->getTable() . " FORCE INDEX (PRIMARY) WHERE `client` >= '" . bin2hex(random_bytes(2)) . "' AND `expires` <= " . $now . " LIMIT " . self::CLEANUP_ROWS);
+			$result = $this->db->query(
+				"SELECT `client` FROM " . $this->getTable() . " FORCE INDEX (PRIMARY) WHERE `client` >= '"
+					. bin2hex(random_bytes(2)) . "' AND `expires` <= " . $now . " LIMIT " . self::CLEANUP_ROWS
+			);
 			$keys = [];
 
 			if (is_object($result) && isset($result->rows) && is_array($result->rows)) {
 				foreach ($result->rows as $row) {
-					if (is_array($row) && isset($row['client']) && is_string($row['client']) && ctype_xdigit($row['client'])) {
+					if (
+						is_array($row)
+						&& isset($row['client'])
+						&& is_string($row['client'])
+						&& ctype_xdigit($row['client'])
+					) {
 						$keys[] = $row['client'];
 					}
 				}
 			}
 
 			if ($keys !== []) {
-				$this->db->query("DELETE FROM " . $this->getTable() . " WHERE `client` IN ('" . implode("', '", $keys) . "') AND `expires` <= " . $now);
+				$this->db->query(
+					"DELETE FROM " . $this->getTable() . " WHERE `client` IN ('" . implode("', '", $keys) . "')"
+						. " AND `expires` <= " . $now
+				);
 			}
 		} catch (Throwable $exception) {
-			$this->log->error('Simulator quote limits of past minutes could not be removed: ' . $exception->getMessage());
+			$this->log->error(
+				'Simulator quote limits of past minutes could not be removed: ' . $exception->getMessage()
+			);
 		}
 	}
 
@@ -187,7 +225,9 @@ final class RateLimit {
 	 */
 	private function readInt(string $sql, string $column, int $default): int {
 		$result = $this->db->query($sql);
-		$value = is_object($result) && isset($result->row) && is_array($result->row) ? ($result->row[$column] ?? null) : null;
+		$value = is_object($result) && isset($result->row) && is_array($result->row)
+			? ($result->row[$column] ?? null)
+			: null;
 
 		return is_numeric($value) ? (int)$value : $default;
 	}

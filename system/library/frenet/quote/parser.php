@@ -2,7 +2,7 @@
 namespace Frenet\Quote;
 
 /**
- * Reads a Frenet API quote, whether the answer lists several services or brings a single one, keeping apart the services with an error.
+ * Reads a Frenet API quote, whether the answer lists several services or one, keeping apart those with an error.
  */
 class Parser {
 	/**

@@ -15,10 +15,17 @@ class Builder {
 	 */
 	private array $unknown_units = [];
 
-	public function __construct(private Config $config, private Weight $weight, private Length $length, private int $weight_class_id, private int $length_class_id, private string $platform_version) {}
+	public function __construct(
+		private Config $config,
+		private Weight $weight,
+		private Length $length,
+		private int $weight_class_id,
+		private int $length_class_id,
+		private string $platform_version
+	) {}
 
 	/**
-	 * Request for the products of Cart::getProducts() that require shipping, whose weight and total are the line totals.
+	 * Request for the products of Cart::getProducts() that require shipping, whose weight and total are line totals.
 	 *
 	 * @param array<string, mixed>                             $address
 	 * @param array<int|string, array<string, mixed>>          $products
@@ -31,11 +38,19 @@ class Builder {
 	 */
 	public function build(array $address, array $products, array $catalog, string $coupon): Request {
 		if ($this->weight->getUnit($this->weight_class_id) === '') {
-			throw new Exception($this->weight_class_id === 0 ? 'The store has no weight class with the unit kg: choose the kilogram class in the Frenet settings' : 'The weight class mapped to kilograms does not exist: ' . $this->weight_class_id);
+			$message = $this->weight_class_id === 0
+				? 'The store has no weight class with the unit kg: choose the kilogram class in the Frenet settings'
+				: 'The weight class mapped to kilograms does not exist: ' . $this->weight_class_id;
+
+			throw new Exception($message);
 		}
 
 		if ($this->length->getUnit($this->length_class_id) === '') {
-			throw new Exception($this->length_class_id === 0 ? 'The store has no length class with the unit cm: choose the centimetre class in the Frenet settings' : 'The length class mapped to centimetres does not exist: ' . $this->length_class_id);
+			$message = $this->length_class_id === 0
+				? 'The store has no length class with the unit cm: choose the centimetre class in the Frenet settings'
+				: 'The length class mapped to centimetres does not exist: ' . $this->length_class_id;
+
+			throw new Exception($message);
 		}
 
 		$this->unknown_units = [];
@@ -50,18 +65,42 @@ class Builder {
 
 		foreach ($this->filterShipped($products) as $product) {
 			$quantity = (int)$this->getNumber($product['quantity'] ?? 0);
-			$details = $catalog[(int)$this->getNumber($product['product_id'] ?? 0)] ?? ['sku' => $this->decode($product['model'] ?? ''), 'category' => ''];
-			$weight_class_id = $this->getKnownClass($this->weight, 'weight_class_id', ['weight'], $product, $this->config->getStoreWeightClassId(), $this->weight_class_id);
-			$length_class_id = $this->getKnownClass($this->length, 'length_class_id', ['length', 'height', 'width'], $product, $this->config->getStoreLengthClassId(), $this->length_class_id);
+			$details = $catalog[(int)$this->getNumber($product['product_id'] ?? 0)]
+				?? ['sku' => $this->decode($product['model'] ?? ''), 'category' => ''];
+			$weight_class_id = $this->getKnownClass(
+				$this->weight,
+				'weight_class_id',
+				['weight'],
+				$product,
+				$this->config->getStoreWeightClassId(),
+				$this->weight_class_id
+			);
+			$length_class_id = $this->getKnownClass(
+				$this->length,
+				'length_class_id',
+				['length', 'height', 'width'],
+				$product,
+				$this->config->getStoreLengthClassId(),
+				$this->length_class_id
+			);
 			$weight = $this->toKilograms($this->getNumber($product['weight'] ?? 0) / $quantity, $weight_class_id);
 			$unit_value = $this->getNumber($product['total'] ?? 0) / $quantity;
 			$quoted = min($quantity, $max_quantity);
 
 			$items[] = new Item(
 				$weight > 0 ? $weight : $default_weight,
-				$this->atLeast($this->toCentimetres($this->getNumber($product['length'] ?? 0), $length_class_id), $minimum_length),
-				$this->atLeast($this->toCentimetres($this->getNumber($product['height'] ?? 0), $length_class_id), $minimum_height),
-				$this->atLeast($this->toCentimetres($this->getNumber($product['width'] ?? 0), $length_class_id), $minimum_width),
+				$this->atLeast(
+					$this->toCentimetres($this->getNumber($product['length'] ?? 0), $length_class_id),
+					$minimum_length
+				),
+				$this->atLeast(
+					$this->toCentimetres($this->getNumber($product['height'] ?? 0), $length_class_id),
+					$minimum_height
+				),
+				$this->atLeast(
+					$this->toCentimetres($this->getNumber($product['width'] ?? 0), $length_class_id),
+					$minimum_width
+				),
 				$quoted,
 				$details['sku'],
 				$details['category'],
@@ -105,11 +144,15 @@ class Builder {
 	 * @return array<int|string, array<string, mixed>>
 	 */
 	public function filterShipped(array $products): array {
-		return array_filter($products, fn (array $product): bool => $this->getNumber($product['quantity'] ?? 0) >= 1 && (bool)($product['shipping'] ?? false));
+		return array_filter(
+			$products,
+			fn (array $product): bool => $this->getNumber($product['quantity'] ?? 0) >= 1
+				&& (bool)($product['shipping'] ?? false)
+		);
 	}
 
 	/**
-	 * Class of the line when the store has it or nothing is measured, else the store default class, else the Frenet one.
+	 * Class of the line when the store has it or nothing is measured, else the store default class, else Frenet's.
 	 *
 	 * @param Length|Weight        $unit
 	 * @param string               $field
@@ -120,9 +163,19 @@ class Builder {
 	 *
 	 * @return int
 	 */
-	private function getKnownClass(Length|Weight $unit, string $field, array $measures, array $product, int $store_class_id, int $frenet_class_id): int {
+	private function getKnownClass(
+		Length|Weight $unit,
+		string $field,
+		array $measures,
+		array $product,
+		int $store_class_id,
+		int $frenet_class_id
+	): int {
 		$class_id = (int)$this->getNumber($product[$field] ?? 0);
-		$measured = array_filter($measures, fn (string $measure): bool => $this->getNumber($product[$measure] ?? 0) > 0);
+		$measured = array_filter(
+			$measures,
+			fn (string $measure): bool => $this->getNumber($product[$measure] ?? 0) > 0
+		);
 
 		if ($measured === [] || $unit->getUnit($class_id) !== '') {
 			return $class_id;
@@ -130,7 +183,11 @@ class Builder {
 
 		$known = $unit->getUnit($store_class_id) !== '' ? $store_class_id : $frenet_class_id;
 
-		$this->unknown_units[] = ['product_id' => (int)$this->getNumber($product['product_id'] ?? 0), $field => $class_id, 'converted_from' => $known];
+		$this->unknown_units[] = [
+			'product_id'     => (int)$this->getNumber($product['product_id'] ?? 0),
+			$field           => $class_id,
+			'converted_from' => $known
+		];
 
 		return $known;
 	}

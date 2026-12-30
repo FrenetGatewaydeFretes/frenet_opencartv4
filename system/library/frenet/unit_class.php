@@ -46,7 +46,11 @@ class UnitClass {
 	 * @return int
 	 */
 	private function find(string $type, string $unit): int {
-		$result = $this->db->query("SELECT `" . $type . "_class_id` AS `class_id` FROM `" . $this->prefix . $type . "_class_description` WHERE LOWER(TRIM(`unit`)) = '" . $this->db->escape($unit) . "' ORDER BY `" . $type . "_class_id` LIMIT 1");
+		$result = $this->db->query(
+			"SELECT `" . $type . "_class_id` AS `class_id` FROM `" . $this->prefix . $type . "_class_description`"
+				. " WHERE LOWER(TRIM(`unit`)) = '" . $this->db->escape($unit) . "'"
+				. " ORDER BY `" . $type . "_class_id` LIMIT 1"
+		);
 
 		if (!is_object($result) || !isset($result->row) || !is_array($result->row)) {
 			return 0;
