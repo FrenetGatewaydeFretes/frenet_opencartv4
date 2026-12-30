@@ -17,7 +17,7 @@ use Opencart\System\Library\Log as CoreLog;
 use Throwable;
 
 /**
- * Frenet shipping settings, the move of the 1.0.0 settings, the events of the module and the tracking panel of the order.
+ * Frenet shipping settings, the move of the 1.0.0 settings, the module events and the tracking panel of the order.
  */
 class Frenet extends Controller {
 	/**
@@ -135,9 +135,18 @@ class Frenet extends Controller {
 		$user_token = 'user_token=' . $this->session->data['user_token'];
 
 		$data['breadcrumbs'] = [
-			['text' => $this->language->get('text_home'), 'href' => $this->url->link('common/dashboard', $user_token)],
-			['text' => $this->language->get('text_extension'), 'href' => $this->url->link('marketplace/extension', $user_token . '&type=shipping')],
-			['text' => $this->language->get('heading_title'), 'href' => $this->url->link(self::ROUTE, $user_token)]
+			[
+				'text' => $this->language->get('text_home'),
+				'href' => $this->url->link('common/dashboard', $user_token)
+			],
+			[
+				'text' => $this->language->get('text_extension'),
+				'href' => $this->url->link('marketplace/extension', $user_token . '&type=shipping')
+			],
+			[
+				'text' => $this->language->get('heading_title'),
+				'href' => $this->url->link(self::ROUTE, $user_token)
+			]
 		];
 
 		$platform = new Platform(VERSION);
@@ -148,11 +157,14 @@ class Frenet extends Controller {
 
 		$config = new FrenetConfig($this->config);
 		$units = new UnitClass($this->db, DB_PREFIX);
+		$origin_postcode = $config->getOriginPostcode();
+		$virtual_fee = FrenetConfig::parsePositive($this->config->get('shipping_frenet_virtual_fee_amount'));
+		$virtual_fee_name = $config->getVirtualFeeName();
 
 		$data['alert'] = $this->load->view(self::ROUTE . '_alert', $this->getAlerts($config->getGeoZoneId()));
 		$data['token_saved'] = $this->model_setting_setting->getValue('shipping_frenet_token') !== '';
 		$data['shipping_frenet_status'] = $config->isEnabled();
-		$data['shipping_frenet_postcode'] = Postcode::format($config->getOriginPostcode()) ?? $config->getOriginPostcode();
+		$data['shipping_frenet_postcode'] = Postcode::format($origin_postcode) ?? $origin_postcode;
 		$data['shipping_frenet_delivery_time'] = $config->isDeliveryTimeShown();
 		$data['shipping_frenet_msg_prazo'] = html_entity_decode($config->getDeliveryTimeMessage(), ENT_COMPAT, 'UTF-8');
 		$data['shipping_frenet_additional_days'] = $config->getAdditionalDays();
@@ -171,8 +183,8 @@ class Frenet extends Controller {
 		$data['shipping_frenet_simulator'] = $config->isSimulatorEnabled();
 		$data['shipping_frenet_simulator_limit'] = $config->getSimulatorLimit();
 		$data['shipping_frenet_virtual_fee'] = (bool)$this->config->get('shipping_frenet_virtual_fee');
-		$data['shipping_frenet_virtual_fee_amount'] = $this->formatAmount(FrenetConfig::parsePositive($this->config->get('shipping_frenet_virtual_fee_amount')));
-		$data['shipping_frenet_virtual_fee_name'] = html_entity_decode($config->getVirtualFeeName(), ENT_COMPAT, 'UTF-8');
+		$data['shipping_frenet_virtual_fee_amount'] = $this->formatAmount($virtual_fee);
+		$data['shipping_frenet_virtual_fee_name'] = html_entity_decode($virtual_fee_name, ENT_COMPAT, 'UTF-8');
 		$data['shipping_frenet_debug'] = $config->isDebug();
 		$data['shipping_frenet_tax_class_id'] = $config->getTaxClassId();
 		$data['shipping_frenet_geo_zone_id'] = $config->getGeoZoneId();
@@ -239,8 +251,9 @@ class Frenet extends Controller {
 			}
 
 			$virtual_fee_amount = trim((string)($post['shipping_frenet_virtual_fee_amount'] ?? ''));
+			$virtual_fee_typed = !empty($post['shipping_frenet_virtual_fee']) || $virtual_fee_amount !== '';
 
-			if ((!empty($post['shipping_frenet_virtual_fee']) || $virtual_fee_amount !== '') && FrenetConfig::parsePositive($virtual_fee_amount) === null) {
+			if ($virtual_fee_typed && FrenetConfig::parsePositive($virtual_fee_amount) === null) {
 				$json['error']['virtual_fee_amount'] = $this->language->get('error_virtual_fee_amount');
 			}
 
@@ -262,14 +275,21 @@ class Frenet extends Controller {
 
 			$values['shipping_frenet_package_split'] = $values['shipping_frenet_package_split'] === '1' ? '1' : '0';
 
-			if ($values['shipping_frenet_package_split'] === '1' && (float)$values['shipping_frenet_package_max_weight'] > FrenetConfig::CORREIOS_MAX_WEIGHT) {
-				$adjusted[] = sprintf($this->language->get('text_package_over_correios'), $this->formatNumber(FrenetConfig::CORREIOS_MAX_WEIGHT));
+			$over_correios = (float)$values['shipping_frenet_package_max_weight'] > FrenetConfig::CORREIOS_MAX_WEIGHT;
+
+			if ($values['shipping_frenet_package_split'] === '1' && $over_correios) {
+				$adjusted[] = sprintf(
+					$this->language->get('text_package_over_correios'),
+					$this->formatNumber(FrenetConfig::CORREIOS_MAX_WEIGHT)
+				);
 			}
 
 			$virtual_fee = FrenetConfig::parsePositive($values['shipping_frenet_virtual_fee_amount']);
 
 			$values['shipping_frenet_virtual_fee'] = $values['shipping_frenet_virtual_fee'] === '1' ? '1' : '0';
-			$values['shipping_frenet_virtual_fee_amount'] = $virtual_fee !== null ? $this->formatNumber($virtual_fee) : '';
+			$values['shipping_frenet_virtual_fee_amount'] = $virtual_fee !== null
+				? $this->formatNumber($virtual_fee)
+				: '';
 
 			$this->model_setting_setting->editSetting('shipping_frenet', $values);
 
@@ -281,7 +301,18 @@ class Frenet extends Controller {
 			$json['shipping_frenet_token'] = '';
 			$json['shipping_frenet_virtual_fee_amount'] = $this->formatAmount($virtual_fee);
 
-			foreach (array_merge(['shipping_frenet_postcode', 'shipping_frenet_additional_days', 'shipping_frenet_simulator_limit', 'shipping_frenet_max_unit_quantity'], array_keys($this->getRanges()), array_keys($this->getMinimums())) as $field) {
+			$saved_fields = array_merge(
+				[
+					'shipping_frenet_postcode',
+					'shipping_frenet_additional_days',
+					'shipping_frenet_simulator_limit',
+					'shipping_frenet_max_unit_quantity'
+				],
+				array_keys($this->getRanges()),
+				array_keys($this->getMinimums())
+			);
+
+			foreach ($saved_fields as $field) {
 				$json[$field] = $values[$field];
 			}
 		}
@@ -370,12 +401,14 @@ class Frenet extends Controller {
 		try {
 			$this->createTrackingStore()->save($order_id, '', '');
 		} catch (Throwable $exception) {
-			$this->createLog()->error('Tracking of the deleted order ' . $order_id . ' could not be removed: ' . $exception->getMessage());
+			$this->createLog()->error(
+				'Tracking of the deleted order ' . $order_id . ' could not be removed: ' . $exception->getMessage()
+			);
 		}
 	}
 
 	/**
-	 * Adds the Frenet tracking panel to an order with shipping or a saved code, as the event after the sale/order_info view.
+	 * Adds the tracking panel to an order with shipping or a saved code, as the event after the sale/order_info view.
 	 *
 	 * @param string               $route
 	 * @param array<string, mixed> $data
@@ -430,7 +463,9 @@ class Frenet extends Controller {
 
 		$json = [];
 
-		if (($this->request->server['REQUEST_METHOD'] ?? '') !== 'POST' || !$this->user->hasPermission('modify', self::ORDER_ROUTE)) {
+		$is_post = ($this->request->server['REQUEST_METHOD'] ?? '') === 'POST';
+
+		if (!$is_post || !$this->user->hasPermission('modify', self::ORDER_ROUTE)) {
 			$json['error']['warning'] = $this->language->get('error_tracking_permission');
 		}
 
@@ -443,20 +478,27 @@ class Frenet extends Controller {
 		}
 
 		foreach ($json ? [] : Tracking::validate($code, $url) as $field => $key) {
-			$json['error'][$field] = sprintf($this->language->get($key), $field === 'code' ? Tracking::CODE_MAX_LENGTH : Tracking::URL_MAX_LENGTH);
+			$max_length = $field === 'code' ? Tracking::CODE_MAX_LENGTH : Tracking::URL_MAX_LENGTH;
+
+			$json['error'][$field] = sprintf($this->language->get($key), $max_length);
 		}
 
 		if (!$json) {
 			try {
 				$this->createTrackingStore()->save($order_id, $code, $url);
 
+				$success = $code !== '' ? 'text_tracking_saved' : 'text_tracking_removed';
+				$language_code = (string)($order_info['language_code'] ?? '');
+
 				$json = [
-					'success'         => $this->language->get($code !== '' ? 'text_tracking_saved' : 'text_tracking_removed'),
-					'comment'         => $this->getTrackingComment($code, $url, (string)($order_info['language_code'] ?? '')),
+					'success'         => $this->language->get($success),
+					'comment'         => $this->getTrackingComment($code, $url, $language_code),
 					'order_status_id' => (int)($order_info['order_status_id'] ?? 0)
 				];
 			} catch (Throwable $exception) {
-				$this->createLog()->error('Tracking of order ' . $order_id . ' could not be saved: ' . $exception->getMessage());
+				$this->createLog()->error(
+					'Tracking of order ' . $order_id . ' could not be saved: ' . $exception->getMessage()
+				);
 
 				$json['error']['warning'] = $this->language->get('error_tracking_save');
 			}
@@ -481,7 +523,9 @@ class Frenet extends Controller {
 		$this->load->language(self::ROUTE);
 		$this->load->model('setting/setting');
 
-		$this->response->setOutput($this->load->view(self::ROUTE . '_alert', $this->getAlerts((int)$this->model_setting_setting->getValue('shipping_frenet_geo_zone_id'))));
+		$geo_zone_id = (int)$this->model_setting_setting->getValue('shipping_frenet_geo_zone_id');
+
+		$this->response->setOutput($this->load->view(self::ROUTE . '_alert', $this->getAlerts($geo_zone_id)));
 	}
 
 	/**
@@ -516,7 +560,13 @@ class Frenet extends Controller {
 			$value = is_numeric($typed) ? max($min, min($max, (int)$typed)) : $default;
 
 			if ($typed !== '' && (string)$value !== $typed) {
-				$adjusted[] = sprintf($this->language->get('text_adjusted'), $this->language->get($label), $value, $min, $max);
+				$adjusted[] = sprintf(
+					$this->language->get('text_adjusted'),
+					$this->language->get($label),
+					$value,
+					$min,
+					$max
+				);
 			}
 
 			$values[$field] = (string)$value;
@@ -526,28 +576,44 @@ class Frenet extends Controller {
 		$additional_days = ctype_digit($days) ? (int)$days : 0;
 
 		if ($days !== '' && (string)$additional_days !== $days) {
-			$adjusted[] = sprintf($this->language->get('text_adjusted_min'), $this->language->get('entry_additional_days'), $additional_days);
+			$adjusted[] = sprintf(
+				$this->language->get('text_adjusted_min'),
+				$this->language->get('entry_additional_days'),
+				$additional_days
+			);
 		}
 
 		$values['shipping_frenet_additional_days'] = (string)$additional_days;
 
-		$simulator_limit = $values['shipping_frenet_simulator_limit'];
-		$values['shipping_frenet_simulator_limit'] = (string)($simulator_limit !== '' ? (int)$simulator_limit : FrenetConfig::SIMULATOR_LIMIT_DEFAULT);
+		$typed_limit = $values['shipping_frenet_simulator_limit'];
+		$simulator_limit = $typed_limit !== '' ? (int)$typed_limit : FrenetConfig::SIMULATOR_LIMIT_DEFAULT;
+
+		$values['shipping_frenet_simulator_limit'] = (string)$simulator_limit;
 
 		$max_quantity = $values['shipping_frenet_max_unit_quantity'];
 		$valid_quantity = ctype_digit($max_quantity) && (int)$max_quantity > 0;
 
 		if ($max_quantity !== '' && !$valid_quantity) {
-			$adjusted[] = sprintf($this->language->get('text_default_used'), $this->language->get('entry_max_unit_quantity'), FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT);
+			$adjusted[] = sprintf(
+				$this->language->get('text_default_used'),
+				$this->language->get('entry_max_unit_quantity'),
+				FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT
+			);
 		}
 
-		$values['shipping_frenet_max_unit_quantity'] = (string)($valid_quantity ? (int)$max_quantity : FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT);
+		$unit_quantity = $valid_quantity ? (int)$max_quantity : FrenetConfig::MAX_UNIT_QUANTITY_DEFAULT;
+
+		$values['shipping_frenet_max_unit_quantity'] = (string)$unit_quantity;
 
 		foreach ($this->getMinimums() as $field => [$label, $default]) {
 			$value = FrenetConfig::parsePositive($values[$field]);
 
 			if ($value === null) {
-				$adjusted[] = sprintf($this->language->get('text_default_used'), $this->language->get($label), $this->formatNumber($default));
+				$adjusted[] = sprintf(
+					$this->language->get('text_default_used'),
+					$this->language->get($label),
+					$this->formatNumber($default)
+				);
 				$value = $default;
 			}
 
@@ -564,8 +630,18 @@ class Frenet extends Controller {
 	 */
 	private function getRanges(): array {
 		return [
-			'shipping_frenet_timeout'  => ['entry_timeout', FrenetConfig::TIMEOUT_MIN, FrenetConfig::TIMEOUT_MAX, FrenetConfig::TIMEOUT_DEFAULT],
-			'shipping_frenet_attempts' => ['entry_attempts', FrenetConfig::ATTEMPTS_MIN, FrenetConfig::ATTEMPTS_MAX, FrenetConfig::ATTEMPTS_DEFAULT]
+			'shipping_frenet_timeout' => [
+				'entry_timeout',
+				FrenetConfig::TIMEOUT_MIN,
+				FrenetConfig::TIMEOUT_MAX,
+				FrenetConfig::TIMEOUT_DEFAULT
+			],
+			'shipping_frenet_attempts' => [
+				'entry_attempts',
+				FrenetConfig::ATTEMPTS_MIN,
+				FrenetConfig::ATTEMPTS_MAX,
+				FrenetConfig::ATTEMPTS_DEFAULT
+			]
 		];
 	}
 
@@ -576,11 +652,26 @@ class Frenet extends Controller {
 	 */
 	private function getMinimums(): array {
 		return [
-			'shipping_frenet_minimum_height'     => ['entry_minimum_height', FrenetConfig::DEFAULT_HEIGHT],
-			'shipping_frenet_minimum_width'      => ['entry_minimum_width', FrenetConfig::DEFAULT_WIDTH],
-			'shipping_frenet_minimum_length'     => ['entry_minimum_length', FrenetConfig::DEFAULT_LENGTH],
-			'shipping_frenet_default_weight'     => ['entry_default_weight', FrenetConfig::DEFAULT_WEIGHT],
-			'shipping_frenet_package_max_weight' => ['entry_package_max_weight', FrenetConfig::PACKAGE_MAX_WEIGHT_DEFAULT]
+			'shipping_frenet_minimum_height' => [
+				'entry_minimum_height',
+				FrenetConfig::DEFAULT_HEIGHT
+			],
+			'shipping_frenet_minimum_width' => [
+				'entry_minimum_width',
+				FrenetConfig::DEFAULT_WIDTH
+			],
+			'shipping_frenet_minimum_length' => [
+				'entry_minimum_length',
+				FrenetConfig::DEFAULT_LENGTH
+			],
+			'shipping_frenet_default_weight' => [
+				'entry_default_weight',
+				FrenetConfig::DEFAULT_WEIGHT
+			],
+			'shipping_frenet_package_max_weight' => [
+				'entry_package_max_weight',
+				FrenetConfig::PACKAGE_MAX_WEIGHT_DEFAULT
+			]
 		];
 	}
 
@@ -623,7 +714,9 @@ class Frenet extends Controller {
 		$decimal_point = $this->language->get('decimal_point');
 		$decimals = strlen(substr((string)strrchr($this->formatNumber($value), '.'), 1));
 
-		return number_format($value, max(2, $decimals), in_array($decimal_point, [',', '.'], true) ? $decimal_point : '.', '');
+		$separator = in_array($decimal_point, [',', '.'], true) ? $decimal_point : '.';
+
+		return number_format($value, max(2, $decimals), $separator, '');
 	}
 
 	/**
@@ -642,25 +735,33 @@ class Frenet extends Controller {
 
 			if (!$event || $event['trigger'] !== $trigger || $event['action'] !== $action) {
 				$this->model_setting_event->deleteEventByCode($code);
-				$this->model_setting_event->addEvent(...$platform->getEventArguments($code, $description, $trigger, $action));
+				$this->model_setting_event->addEvent(
+					...$platform->getEventArguments($code, $description, $trigger, $action)
+				);
 			}
 		}
 
 		try {
 			RateLimit::createTable($this->db, DB_PREFIX);
 		} catch (Throwable $exception) {
-			$this->createLog()->error('Simulator limit table could not be created, the simulator quotes without the limit until it can: ' . $exception->getMessage());
+			$this->createLog()->error(
+				'Simulator limit table could not be created, the simulator quotes without the limit until it can: '
+				. $exception->getMessage()
+			);
 		}
 
 		try {
 			TrackingStore::createTable($this->db, DB_PREFIX);
 		} catch (Throwable $exception) {
-			$this->createLog()->error('Tracking table could not be created, it is created when a tracking code is saved: ' . $exception->getMessage());
+			$this->createLog()->error(
+				'Tracking table could not be created, it is created when a tracking code is saved: '
+				. $exception->getMessage()
+			);
 		}
 	}
 
 	/**
-	 * Events of the module by code: description, trigger with the separators of the release and method of the controller.
+	 * Events of the module by code: description, trigger with the separators of the release and controller method.
 	 *
 	 * @param Platform $platform
 	 *
@@ -668,19 +769,51 @@ class Frenet extends Controller {
 	 */
 	private function getEvents(Platform $platform): array {
 		return [
-			'frenet_simulator'             => ['Frenet shipping simulator on the product page', 'catalog/view/product/product/after', 'addSimulator'],
-			'frenet_tracking_order'        => ['Frenet tracking code in the order data of the store', $platform->getModelTrigger('catalog', 'checkout/order', 'getOrder', 'after'), 'addTrackingToOrder'],
-			'frenet_tracking_account'      => ['Frenet tracking code in the order of My account', 'catalog/view/account/order_info/after', 'addTrackingInfo'],
-			'frenet_tracking_delete'       => ['Frenet tracking code removed with an order deleted by the store', $platform->getModelTrigger('catalog', 'checkout/order', 'deleteOrder', 'after'), 'deleteTracking'],
-			'frenet_tracking_admin_order'  => ['Frenet tracking code in the order data of the admin', $platform->getModelTrigger('admin', self::ORDER_ROUTE, 'getOrder', 'after'), 'addTrackingToOrder'],
-			'frenet_tracking_admin_delete' => ['Frenet tracking code removed with an order deleted by the admin', $platform->getModelTrigger('admin', self::ORDER_ROUTE, 'deleteOrder', 'after'), 'deleteTracking'],
-			'frenet_tracking_admin_panel'  => ['Frenet tracking panel on the order of the admin', 'admin/view/sale/order_info/after', 'addTrackingPanel'],
-			'frenet_tracking_admin_save'   => ['Frenet tracking code saved from the order of the admin', $platform->getControllerTrigger('admin', self::ORDER_ROUTE, 'history', 'after'), 'saveTracking']
+			'frenet_simulator' => [
+				'Frenet shipping simulator on the product page',
+				'catalog/view/product/product/after',
+				'addSimulator'
+			],
+			'frenet_tracking_order' => [
+				'Frenet tracking code in the order data of the store',
+				$platform->getModelTrigger('catalog', 'checkout/order', 'getOrder', 'after'),
+				'addTrackingToOrder'
+			],
+			'frenet_tracking_account' => [
+				'Frenet tracking code in the order of My account',
+				'catalog/view/account/order_info/after',
+				'addTrackingInfo'
+			],
+			'frenet_tracking_delete' => [
+				'Frenet tracking code removed with an order deleted by the store',
+				$platform->getModelTrigger('catalog', 'checkout/order', 'deleteOrder', 'after'),
+				'deleteTracking'
+			],
+			'frenet_tracking_admin_order' => [
+				'Frenet tracking code in the order data of the admin',
+				$platform->getModelTrigger('admin', self::ORDER_ROUTE, 'getOrder', 'after'),
+				'addTrackingToOrder'
+			],
+			'frenet_tracking_admin_delete' => [
+				'Frenet tracking code removed with an order deleted by the admin',
+				$platform->getModelTrigger('admin', self::ORDER_ROUTE, 'deleteOrder', 'after'),
+				'deleteTracking'
+			],
+			'frenet_tracking_admin_panel' => [
+				'Frenet tracking panel on the order of the admin',
+				'admin/view/sale/order_info/after',
+				'addTrackingPanel'
+			],
+			'frenet_tracking_admin_save' => [
+				'Frenet tracking code saved from the order of the admin',
+				$platform->getControllerTrigger('admin', self::ORDER_ROUTE, 'history', 'after'),
+				'saveTracking'
+			]
 		];
 	}
 
 	/**
-	 * Frenet tracking panel of the order, with the routes it posts to and the fields blocked without the modify permission.
+	 * Tracking panel of the order, with the routes it posts to and the fields blocked without the modify permission.
 	 *
 	 * @param int                   $order_id
 	 * @param array<string, string> $tracking
@@ -695,7 +828,10 @@ class Frenet extends Controller {
 		$order = 'user_token=' . (string)($this->session->data['user_token'] ?? '') . '&order_id=' . $order_id;
 		$store_id = is_numeric($order_info['store_id'] ?? null) ? (int)$order_info['store_id'] : 0;
 
-		[$call_route, $call_query] = $platform->getHistoryCall($store_id, (string)($order_info['language_code'] ?? ''), (string)($order_info['currency_code'] ?? ''));
+		$language_code = (string)($order_info['language_code'] ?? '');
+		$currency_code = (string)($order_info['currency_code'] ?? '');
+
+		[$call_route, $call_query] = $platform->getHistoryCall($store_id, $language_code, $currency_code);
 
 		$data['frenet_tracking_code'] = $tracking[Tracking::CODE] ?? '';
 		$data['frenet_tracking_url'] = $tracking[Tracking::URL] ?? '';
@@ -774,7 +910,9 @@ class Frenet extends Controller {
 		try {
 			return $this->createTrackingStore()->find($order_id);
 		} catch (Throwable $exception) {
-			$this->createLog()->error('Tracking of order ' . $order_id . ' could not be read: ' . $exception->getMessage());
+			$this->createLog()->error(
+				'Tracking of order ' . $order_id . ' could not be read: ' . $exception->getMessage()
+			);
 
 			return [];
 		}
@@ -811,7 +949,7 @@ class Frenet extends Controller {
 	}
 
 	/**
-	 * Moves the token saved by version 1.0.0 to shipping_frenet_token and removes the settings of 1.0.0, telling whether it did.
+	 * Moves the 1.0.0 token to shipping_frenet_token and removes the 1.0.0 settings, telling whether it did.
 	 *
 	 * @return bool
 	 */
