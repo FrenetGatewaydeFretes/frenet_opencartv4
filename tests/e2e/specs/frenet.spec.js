@@ -218,14 +218,25 @@ const applyCoupon = async (page, coupon) => {
 	throw new Error(`the coupon ${coupon} was not applied`);
 };
 
-const showShippingMethods = async (page) => {
-	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
-	const quoted = page.waitForResponse(route('checkout/shipping_method', modal ? 'quote' : 'getMethods'));
-	const started = Date.now();
+const chooseShippingAddress = async (page, modal) => {
+	const summary = modal ? page.waitForResponse(route('checkout/confirm', 'confirm')) : null;
 
 	await page.locator('#input-shipping-address').selectOption({ index: 1 });
 
-	if (modal) await page.locator('#button-shipping-methods').click();
+	if (summary) await (await summary).finished();
+};
+
+const showShippingMethods = async (page) => {
+	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
+	const quoted = page.waitForResponse(route('checkout/shipping_method', modal ? 'quote' : 'getMethods'));
+	let started = Date.now();
+
+	await chooseShippingAddress(page, modal);
+
+	if (modal) {
+		started = Date.now();
+		await page.locator('#button-shipping-methods').click();
+	}
 
 	await quoted;
 
@@ -252,9 +263,10 @@ const showShippingMethods = async (page) => {
 
 const checkout = async (page, services, testInfo) => {
 	await startCheckout(page);
-	await page.locator('#input-shipping-address').selectOption({ index: 1 });
-
 	const modal = (await page.locator('#button-shipping-methods').count()) > 0;
+
+	await chooseShippingAddress(page, modal);
+
 	const name = modal ? await chooseInModal(page, services, testInfo) : await chooseInSelect(page, services, testInfo);
 
 	await choosePayment(page);
