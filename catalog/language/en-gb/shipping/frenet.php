@@ -22,3 +22,7 @@ $_['error_simulator_subscription']   = 'Choose a subscription to estimate the sh
 $_['error_simulator_minimum']        = 'The minimum quantity of this product is %s.';
 $_['error_simulator_product']        = 'The shipping of this product cannot be estimated.';
 $_['error_simulator_limit']          = 'Too many shipping estimates in a short time. Wait a minute and try again.';
+
+$_['text_tracking']                  = 'Delivery tracking';
+$_['text_tracking_code']             = 'Tracking code:';
+$_['text_tracking_link']             = 'Track the delivery';
