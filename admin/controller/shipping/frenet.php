@@ -513,6 +513,29 @@ class Frenet extends Controller {
 	}
 
 	/**
+	 * Unescapes the saved link in the history the panel adds, as the event before the sale/order call route.
+	 *
+	 * @param string            $route
+	 * @param array<int, mixed> $args
+	 *
+	 * @return void
+	 */
+	public function restoreTrackingLink(string &$route, array &$args): void {
+		$comment = $this->request->post['comment'] ?? null;
+
+		if (!isset($this->request->post[self::TRACKING_FIELD]) || !is_string($comment)) {
+			return;
+		}
+
+		$this->autoloader->register('Frenet', DIR_EXTENSION . 'opencartfrenetv4/system/library/frenet/');
+
+		$order_id = is_numeric($this->request->get['order_id'] ?? null) ? (int)$this->request->get['order_id'] : 0;
+		$tracking = $order_id > 0 ? $this->findTracking($order_id) : [];
+
+		$this->request->post['comment'] = Tracking::restoreUrl($comment, $tracking[Tracking::URL] ?? '');
+	}
+
+	/**
 	 * Warnings above the form, reloaded by the form after each save so they follow what was saved.
 	 *
 	 * @return void
@@ -808,6 +831,11 @@ class Frenet extends Controller {
 				'Frenet tracking code saved from the order of the admin',
 				$platform->getControllerTrigger('admin', self::ORDER_ROUTE, 'history', 'after'),
 				'saveTracking'
+			],
+			'frenet_tracking_admin_history' => [
+				'Frenet tracking link kept as typed in the order history',
+				$platform->getControllerTrigger('admin', self::ORDER_ROUTE, 'call', 'before'),
+				'restoreTrackingLink'
 			]
 		];
 	}

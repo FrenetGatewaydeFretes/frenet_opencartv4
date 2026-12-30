@@ -133,6 +133,7 @@ check_tracking_install() {
 	expected=$(printf '%s\n' \
 		"frenet_tracking_account catalog/view/account/order_info/after addTrackingInfo" \
 		"frenet_tracking_admin_delete admin/model/sale/order${model}deleteOrder/after deleteTracking" \
+		"frenet_tracking_admin_history admin/controller/sale/order${separator}call/before restoreTrackingLink" \
 		"frenet_tracking_admin_order admin/model/sale/order${model}getOrder/after addTrackingToOrder" \
 		"frenet_tracking_admin_panel admin/view/sale/order_info/after addTrackingPanel" \
 		"frenet_tracking_admin_save admin/controller/sale/order${separator}history/after saveTracking" \

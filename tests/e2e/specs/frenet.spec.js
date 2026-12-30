@@ -1489,6 +1489,7 @@ test('@tracking-order saves the Frenet tracking code and link on the order scree
 		await openAdminOrder(page, token, orderId);
 		await expect(await saveTracking(page, TRACKING_CODE, TRACKING_QUERY_LINK)).toHaveClass(/alert-success/);
 		await expect(page.locator('#history')).toContainText(`Tracking link: ${TRACKING_QUERY_LINK}`);
+		expect((await orderData(page, 'admin', orderId)).last_history.comment, 'the history and its e-mail keep the ampersand').toBe(`Frenet tracking code: ${TRACKING_CODE}\nTracking link: ${TRACKING_QUERY_LINK}`);
 		await expectTracking(page, orderId, TRACKING_CODE, TRACKING_QUERY_LINK);
 		await openAdminOrder(page, token, orderId);
 		await expect(page.locator('#input-frenet-tracking-url')).toHaveValue(TRACKING_QUERY_LINK);
@@ -1601,7 +1602,7 @@ test('@tracking-order saves the Frenet tracking code and link on the order scree
 		await expect(page.locator('#input-frenet-tracking-code')).toHaveValue(TRACKING_CODE);
 		await expect(page.locator('#input-frenet-tracking-url')).toHaveValue(TRACKING_LINK);
 		await expectTracking(page, orderId, TRACKING_CODE, TRACKING_LINK);
-		expect((await orderData(page, 'admin', orderId)).tracking_events).toBe(7);
+		expect((await orderData(page, 'admin', orderId)).tracking_events).toBe(8);
 	});
 
 	await test.step('Deleting the order removes its tracking', async () => {
@@ -1645,7 +1646,7 @@ test('@tracking-upgrade saves the Frenet tracking code on the order screen of th
 	const data = await orderData(page, 'catalog', 1);
 
 	expect(data.table).toBe(true);
-	expect(data.tracking_events).toBe(7);
+	expect(data.tracking_events).toBe(8);
 	expect(errors).toEqual([]);
 });
 
