@@ -7,11 +7,11 @@ use Frenet\VirtualFee;
 use Opencart\System\Engine\Model;
 
 /**
- * Frenet order total: the virtual products fee in a line of its own, which a free shipping coupon does not discount as it discounts the shipping.
+ * Frenet order total: the virtual products fee in its own line, which a free shipping coupon does not discount.
  */
 class Frenet extends Model {
 	/**
-	 * Adds the virtual products fee and its tax to the totals: always without shipped products, otherwise only with a Frenet rate.
+	 * Adds the fee and its tax to the totals: always without shipped products, otherwise only with a Frenet rate.
 	 *
 	 * @param array<int, array<string, mixed>> $totals
 	 * @param array<int, float>                $taxes
@@ -55,7 +55,7 @@ class Frenet extends Model {
 	}
 
 	/**
-	 * Whether the payment address of a cart without shipping, or the store address before the buyer gives one, is in the Frenet geo zone.
+	 * Whether the payment address of a cart without shipping, or the store address if none, is in the Frenet geo zone.
 	 *
 	 * @param int $geo_zone_id
 	 *
