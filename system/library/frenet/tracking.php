@@ -1,0 +1,150 @@
+<?php
+namespace Frenet;
+
+/**
+ * Tracking code and link the store types on an order, under the names every Frenet module uses.
+ */
+final class Tracking {
+	/**
+	 * @var string
+	 */
+	public const CODE = 'frenet_tracking_code';
+
+	/**
+	 * @var string
+	 */
+	public const URL = 'frenet_tracking_url';
+
+	/**
+	 * @var int
+	 */
+	public const CODE_MAX_LENGTH = 50;
+
+	/**
+	 * @var int
+	 */
+	public const URL_MAX_LENGTH = 255;
+
+	/**
+	 * @var string
+	 */
+	public const ERROR_CODE = 'error_tracking_code';
+
+	/**
+	 * @var string
+	 */
+	public const ERROR_URL = 'error_tracking_url';
+
+	/**
+	 * @var string
+	 */
+	public const ERROR_URL_WITHOUT_CODE = 'error_tracking_url_without_code';
+
+	/**
+	 * Text posted in a field without the HTML escaping the core request adds, trimmed, and empty when it is not text.
+	 *
+	 * @param mixed $value
+	 *
+	 * @return string
+	 */
+	public static function fromPost(mixed $value): string {
+		return is_string($value) ? trim(html_entity_decode($value, ENT_QUOTES, 'UTF-8')) : '';
+	}
+
+	/**
+	 * Language keys of the errors in the typed code and link, by field, empty when both can be saved.
+	 *
+	 * @param string $code
+	 * @param string $url
+	 *
+	 * @return array<string, string>
+	 */
+	public static function validate(string $code, string $url): array {
+		$errors = [];
+
+		if ($code !== '' && !self::isCode($code)) {
+			$errors['code'] = self::ERROR_CODE;
+		}
+
+		if ($url !== '' && $code === '') {
+			$errors['url'] = self::ERROR_URL_WITHOUT_CODE;
+		} elseif ($url !== '' && !self::isUrl($url)) {
+			$errors['url'] = self::ERROR_URL;
+		}
+
+		return $errors;
+	}
+
+	/**
+	 * Whether the code has only letters and numbers, up to the maximum length.
+	 *
+	 * @param string $code
+	 *
+	 * @return bool
+	 */
+	public static function isCode(string $code): bool {
+		return preg_match('/^[A-Za-z0-9]{1,' . self::CODE_MAX_LENGTH . '}\z/', $code) === 1;
+	}
+
+	/**
+	 * Whether the link is an https:// address with a host, up to the maximum length and without characters to escape.
+	 *
+	 * @param string $url
+	 *
+	 * @return bool
+	 */
+	public static function isUrl(string $url): bool {
+		if (strlen($url) > self::URL_MAX_LENGTH || strncasecmp($url, 'https://', 8) !== 0 || preg_match('/[\s"\'<>\\\`]/', $url) === 1) {
+			return false;
+		}
+
+		return filter_var($url, FILTER_VALIDATE_URL) !== false && (string)parse_url($url, PHP_URL_HOST) !== '';
+	}
+
+	/**
+	 * Whether the order of a getOrder() has a shipping method: a name up to 4.0.1.1, an array with name or code from 4.0.2.0.
+	 *
+	 * @param array<string, mixed> $order
+	 *
+	 * @return bool
+	 */
+	public static function hasShipping(array $order): bool {
+		$method = $order['shipping_method'] ?? '';
+
+		if (is_array($method)) {
+			return self::isFilled($method['code'] ?? '') || self::isFilled($method['name'] ?? '');
+		}
+
+		return self::isFilled($method) || self::isFilled($order['shipping_code'] ?? '');
+	}
+
+	/**
+	 * Order of a getOrder() with the saved code and link added, or the order unchanged when it has no code.
+	 *
+	 * @param mixed                 $order
+	 * @param array<string, string> $tracking
+	 *
+	 * @return mixed
+	 */
+	public static function addTo(mixed $order, array $tracking): mixed {
+		if (!is_array($order) || $order === [] || ($tracking[self::CODE] ?? '') === '') {
+			return $order;
+		}
+
+		$order[self::CODE] = $tracking[self::CODE];
+		$order[self::URL] = $tracking[self::URL] ?? '';
+
+		return $order;
+	}
+
+	/**
+	 * Whether a value is text with something besides spaces.
+	 *
+	 * @param mixed $value
+	 *
+	 * @return bool
+	 */
+	private static function isFilled(mixed $value): bool {
+		return is_string($value) && trim($value) !== '';
+	}
+}
